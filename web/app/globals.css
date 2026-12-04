@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --ink: #14120e;
+  --paper: #f4efe6;
+  --line: rgba(244, 239, 230, 0.16);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 10% -10%, rgba(232, 168, 74, 0.16), transparent 55%),
+    #14120e;
+  color: var(--paper);
+}
+
+button,
+textarea {
+  font: inherit;
+}

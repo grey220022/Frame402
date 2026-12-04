@@ -6,6 +6,36 @@ The agent never holds the money. The budget sits in a Tachi contract. A purchase
 
 Built for the Tachi hackathon: an agentic app on Bitcoin Signet, with a deployed SatVM contract and a working end-to-end payment flow.
 
+## Run locally
+
+The site and the API are one Next.js app in `web/`. One process serves the page and the HTTP 402 backend, which is also how it deploys on Vercel.
+
+Requires Node.js 20 or newer.
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). The page is already the API: image and video are two tabs, and both go through the same 402 route. This local server checks the 10,000 sat cap and then calls the mock generator. It does not broadcast a new signet transaction. The on-chain `buy` and the rejected `OverCap` call are the signet proof below.
+
+1. Choose **Text to image** or **Text to video**.
+2. Enter a prompt and press generate. The agent picks the cheapest quote, receives `402 Payment Required`, and pays because the price is under the 10,000 sat cap. Text to video calls the mocked **Seedance 2.5** model and plays a short storyboard.
+3. Press the expensive listing (40,000 sats for a still, 50,000 sats for Seedance 2.5 Ultra). The server answers `403 OverCap` and does not call the model.
+4. Press **Ask the agent to raise the cap**. The API answers `403 Forbidden`. The agent has no owner key.
+
+Stop the dev server with Ctrl+C.
+
+### Deploy on Vercel
+
+The frontend and the Route Handler API deploy as one project.
+
+1. Import this repository in Vercel.
+2. Set **Root Directory** to `web`.
+3. Framework preset: Next.js. Build command `npm run build`, output left as the Next.js default.
+4. No environment variables are required for the mock. Leave `OWNER_KEY` unset so the cap cannot be changed from the deployed app.
+
 ## Why this fits Tachi
 
 Tachi is the agentic execution layer for Bitcoin. Frame402 uses the three pieces the prize is about.
@@ -110,11 +140,16 @@ Both outcomes are on signet. The allowed action and the rejected action are the 
 
 | Path | Role |
 | --- | --- |
-| `contracts/ProductVault.sol` | Marketplace treasury and spending cap |
+| `web/` | Next.js client and HTTP 402 API. This is the Vercel project root. |
+| `web/app/page.tsx` | Prompt box, image/video switch, quote list, result |
+| `web/app/api/generate/route.ts` | Agent: cheapest quote, 402 challenge, cap check, then the mock model |
+| `web/app/api/cap/route.ts` | Owner-only cap change. Refuses callers without `OWNER_KEY`. |
+| `web/lib/generate.ts` | Mock Seedance 2.5 (video) and still-image generator |
+| `contracts/ProductVault.sol` | On-chain treasury and spending cap |
 | `scripts/run.ts` | Compile, fund the vault, deploy, list offers, `buy`, and show the rejected call |
 | `deployments/signet.json` | Vault, VTXO, and contract addresses from the signet run |
 
-The client sends the prompt. The server collects provider quotes and speaks 402. The contract is the only place a payment can succeed.
+The client sends the prompt. The Next.js API collects provider quotes and speaks 402. The contract is the settlement rule: the local API enforces the same 10,000 sat cap before it calls a model.
 
 ## Run the signet flow
 
@@ -125,4 +160,4 @@ npm install
 npx tsx scripts/run.ts
 ```
 
-The script is safe to re-run after a deploy: it reuses the vault and the contract recorded in `deployments/signet.json`.
+A second run reuses the vault and the contract in `deployments/signet.json`, then lists three more offers and calls `buy(1)` again. Leave it alone unless you mean to spend another 2,000 sats of budget.
