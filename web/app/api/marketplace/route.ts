@@ -1,11 +1,14 @@
+import { readCaps } from "@/lib/chain";
 import { LISTINGS } from "@/lib/market";
-import { CONTRACT_ADDRESS, MAX_PER_BUY_TOKENS, VAULT_ADDRESS } from "@/lib/policy";
+import { CONTRACT_ADDRESS, VAULT_ADDRESS } from "@/lib/policy";
 
 export const dynamic = "force-dynamic";
 
-export function GET() {
+export async function GET() {
+  const caps = await readCaps();
   return Response.json({
-    capTokens: MAX_PER_BUY_TOKENS,
+    capTokens: caps.capTokens,
+    dailyCapTokens: caps.dailyCapTokens,
     contract: CONTRACT_ADDRESS,
     vault: VAULT_ADDRESS,
     listings: LISTINGS,

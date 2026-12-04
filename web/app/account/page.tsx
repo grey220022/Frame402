@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { readAccount } from "@/lib/chain";
+import { AccountClient } from "./account-client";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,9 @@ export default async function AccountPage() {
           Studio
         </Link>
       </div>
-      <h1 className="mt-3 font-serif text-5xl leading-none">Balance</h1>
+      <h1 className="mt-3 font-serif text-5xl leading-none">Account</h1>
       <p className="mt-4 text-[#d9d0c3]">
-        Tokens this account can still spend, and the most a single purchase is allowed to cost.
+        Tokens this account can still spend, how much it already spent today, and the current per-buy and daily caps.
       </p>
 
       {problem || !account ? (
@@ -39,7 +40,23 @@ export default async function AccountPage() {
             <p className="mt-2 font-serif text-5xl">{account.capTokens.toLocaleString()}</p>
             <p className="mt-1 text-sm text-[#d9d0c3]">tokens / buy</p>
           </section>
+          <section className="rounded-[28px] border border-white/10 px-5 py-5">
+            <p className="text-sm text-[#b7aa9a]">Daily cap</p>
+            <p className="mt-2 font-serif text-5xl">{account.dailyCapTokens.toLocaleString()}</p>
+            <p className="mt-1 text-sm text-[#d9d0c3]">tokens / day</p>
+          </section>
+          <section className="rounded-[28px] border border-white/10 px-5 py-5">
+            <p className="text-sm text-[#b7aa9a]">Spent today</p>
+            <p className="mt-2 font-serif text-5xl">{account.spentTodayTokens.toLocaleString()}</p>
+            <p className="mt-1 text-sm text-[#d9d0c3]">tokens</p>
+          </section>
+          <section className="rounded-[28px] border border-white/10 px-5 py-5">
+            <p className="text-sm text-[#b7aa9a]">Still allowed today</p>
+            <p className="mt-2 font-serif text-5xl">{account.remainingTodayTokens.toLocaleString()}</p>
+            <p className="mt-1 text-sm text-[#d9d0c3]">tokens</p>
+          </section>
           <p className="break-all px-1 font-mono text-[11px] text-[#8d8274]">{account.address}</p>
+          <AccountClient account={account} />
         </div>
       )}
     </main>

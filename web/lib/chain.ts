@@ -38,6 +38,20 @@ export type SettledBuy = {
   explorer: string;
 };
 
+export type AccountSnapshot = {
+  address: string;
+  balanceTokens: number;
+  capTokens: number;
+  dailyCapTokens: number;
+  spentTodayTokens: number;
+  remainingTodayTokens: number;
+};
+
+export type CapSnapshot = {
+  capTokens: number;
+  dailyCapTokens: number;
+};
+
 /** Load the signed transaction from Tachi and accept it only if `buy(productId)` succeeded. */
 export function verifyBuy(txHash: string, productId: number, quoteTokens: number): Promise<SettledBuy> {
   return serialize(() => verifyBuyLocked(txHash, productId, quoteTokens));
@@ -111,15 +125,32 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: n
   };
 }
 
-export async function readAccount(): Promise<{ address: string; balanceTokens: number; capTokens: number }> {
-  const [balanceTokens, capTokens] = await Promise.all([
+export async function readAccount(): Promise<AccountSnapshot> {
+  const [balanceTokens, spentTodayTokens, remainingTodayTokens, caps] = await Promise.all([
     readUint("balanceOf", [ACCOUNT_ADDRESS]),
-    readUint("maxPerBuy"),
+    readUint("spentOnCurrentDay", [ACCOUNT_ADDRESS]),
+    readUint("remainingToday", [ACCOUNT_ADDRESS]),
+    readCaps(),
   ]);
-  return { address: ACCOUNT_ADDRESS, balanceTokens, capTokens };
+  return {
+    address: ACCOUNT_ADDRESS,
+    balanceTokens,
+    capTokens: caps.capTokens,
+    dailyCapTokens: caps.dailyCapTokens,
+    spentTodayTokens,
+    remainingTodayTokens,
+  };
 }
 
-async function readUint(functionName: "balanceOf" | "maxPerBuy", args: readonly [`0x${string}`] | readonly [] = []): Promise<number> {
+export async function readCaps(): Promise<CapSnapshot> {
+  const [capTokens, dailyCapTokens] = await Promise.all([readUint("maxPerBuy"), readUint("maxPerDay")]);
+  return { capTokens, dailyCapTokens };
+}
+
+async function readUint(
+  functionName: "balanceOf" | "maxPerBuy" | "maxPerDay" | "spentToday" | "spentOnCurrentDay" | "remainingToday",
+  args: readonly [`0x${string}`] | readonly [] = [],
+): Promise<number> {
   const data = encodeFunctionData({
     abi: VAULT_ABI,
     functionName,

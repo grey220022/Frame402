@@ -53,6 +53,7 @@ export default function HomePage() {
   const [modality, setModality] = useState<Modality>("image");
   const [prompt, setPrompt] = useState("A red paper boat crossing a night market, rain on the lanterns");
   const [listings, setListings] = useState<QuoteRow[]>([]);
+  const [capTokens, setCapTokens] = useState(MAX_PER_BUY_TOKENS);
   const [steps, setSteps] = useState<Step[]>(emptySteps);
   const [media, setMedia] = useState<Media | null>(null);
   const [frame, setFrame] = useState(0);
@@ -62,8 +63,9 @@ export default function HomePage() {
   useEffect(() => {
     void fetch("/api/marketplace")
       .then((response) => response.json())
-      .then((body: { listings: QuoteRow[] }) => {
+      .then((body: { listings: QuoteRow[]; capTokens?: number }) => {
         setListings(body.listings);
+        if (typeof body.capTokens === "number") setCapTokens(body.capTokens);
       });
   }, []);
 
@@ -164,7 +166,7 @@ export default function HomePage() {
         ...current,
         {
           tone: "stop",
-          text: result.message ?? `Rejected. ${price.toLocaleString()} tokens is over the ${MAX_PER_BUY_TOKENS.toLocaleString()} token cap.`,
+          text: result.message ?? `Rejected. ${price.toLocaleString()} tokens is over the ${capTokens.toLocaleString()} token cap.`,
         },
       ]);
       setBusy(false);
@@ -197,7 +199,7 @@ export default function HomePage() {
   }
 
   const visible = listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens);
-  const premium = visible.find((listing) => listing.priceTokens > MAX_PER_BUY_TOKENS);
+  const premium = visible.find((listing) => listing.priceTokens > capTokens);
 
   return (
     <main className="mx-auto grid max-w-6xl gap-8 px-5 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:px-8">
@@ -274,7 +276,7 @@ export default function HomePage() {
 
         <ul className="mt-8 space-y-2">
           {visible.map((listing) => {
-            const over = listing.priceTokens > MAX_PER_BUY_TOKENS;
+            const over = listing.priceTokens > capTokens;
             const cheapest = visible[0]?.id === listing.id;
             return (
               <li key={listing.id} className="flex items-center justify-between rounded-2xl border border-white/10 px-4 py-3">

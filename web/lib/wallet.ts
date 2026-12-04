@@ -82,8 +82,8 @@ export function broadcastBuy(productId: number): Promise<{ txHash: string }> {
     const gasLimit = BigInt(Math.min(1_000_000, Math.ceil(simulated.gas_used * 1.2)));
     const { vtxos } = await tachi.getAddressVtxos(id.pub);
     const coins = vtxos.filter((vtxo) => !vtxo.spent && !vtxo.locked);
-    const total = coins.reduce((sum, vtxo) => sum + BigInt(vtxo.amount), 0n);
-    const maxFee = maxGasFeeSats({ gasLimit, gasPrice: 1n });
+    const total = coins.reduce((sum, vtxo) => sum + BigInt(vtxo.amount), BigInt(0));
+    const maxFee = maxGasFeeSats({ gasLimit, gasPrice: BigInt(1) });
     if (total <= maxFee) {
       throw new PaymentError(`Not enough free VTXO balance for gas. Have ${total} sats, need more than ${maxFee}.`, 503);
     }
@@ -95,7 +95,76 @@ export function broadcastBuy(productId: number): Promise<{ txHash: string }> {
         pubKey: id.pub,
         nonce: await tachi.getEvmNonce(id.pub),
         gasLimit,
-        gasPrice: 1n,
+        gasPrice: BigInt(1),
+        to: CONTRACT_ADDRESS,
+        data: data as Hex,
+      }),
+      id.signer,
+    );
+    const sent = await tachi.sendEvmTx(tx);
+    const check = sent.result as { code?: number; log?: string };
+    if (check.code !== 0) throw new PaymentError(check.log || "Tachi rejected the transaction.", 502);
+    const txHash = await evmTxHash(tx);
+
+    for (let attempt = 0; attempt < 45; attempt++) {
+      try {
+        const receipt = await tachi.getEvmReceipt(txHash);
+        if (receipt.status !== 1) {
+          throw new PaymentError(`Receipt status 0: ${explainRevert(receipt.return_data)}.`, 403);
+        }
+        return { txHash };
+      } catch (error) {
+        if (error instanceof PaymentError) throw error;
+        const pending = error instanceof Error && error.message.includes("no evm receipt");
+        if (!pending || attempt === 44) {
+          throw new PaymentError("Transaction was broadcast but the receipt did not arrive.", 502);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+    }
+    throw new PaymentError("Transaction was broadcast but the receipt did not arrive.", 502);
+  });
+}
+
+/**
+ * Owner-only cap update. The caller identity is checked separately by the API
+ * route; this function only signs and broadcasts the contract call.
+ */
+export function broadcastCapUpdate(perBuyCap: number, perDayCap: number): Promise<{ txHash: string }> {
+  return serialize(async () => {
+    const id = loadIdentity();
+    const data = encodeFunctionData({
+      abi: VAULT_ABI,
+      functionName: "setCaps",
+      args: [BigInt(perBuyCap), BigInt(perDayCap)],
+    });
+    const simulated = await tachi.evmCall({
+      from: id.from,
+      to: CONTRACT_ADDRESS,
+      data,
+      gas: 1_000_000,
+    });
+    if (simulated.status !== 1) {
+      throw new PaymentError(`The contract reverted with ${explainRevert(simulated.return_data)}.`, 403);
+    }
+
+    const gasLimit = BigInt(Math.min(1_000_000, Math.ceil(simulated.gas_used * 1.2)));
+    const { vtxos } = await tachi.getAddressVtxos(id.pub);
+    const coins = vtxos.filter((vtxo) => !vtxo.spent && !vtxo.locked);
+    const total = coins.reduce((sum, vtxo) => sum + BigInt(vtxo.amount), BigInt(0));
+    const maxFee = maxGasFeeSats({ gasLimit, gasPrice: BigInt(1) });
+    if (total <= maxFee) {
+      throw new PaymentError(`Not enough free VTXO balance for gas. Have ${total} sats, need more than ${maxFee}.`, 503);
+    }
+
+    const tx = await signEVMTx(
+      buildCallTx({
+        inputs: coins.map((vtxo) => vtxo.id),
+        outputs: [{ owner: id.pub, amount: total - maxFee }],
+        pubKey: id.pub,
+        nonce: await tachi.getEvmNonce(id.pub),
+        gasLimit,
+        gasPrice: BigInt(1),
         to: CONTRACT_ADDRESS,
         data: data as Hex,
       }),
