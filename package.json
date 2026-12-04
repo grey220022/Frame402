@@ -1,0 +1,27 @@
+{
+  "name": "frame402",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scan": "tsx scripts/scan.ts",
+    "deploy": "tsx scripts/deploy.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.0.1",
+    "@tachibtc/tachi-sdk-ts": "0.3.0",
+    "@tachibtc/taurus-vault-core": "0.4.1",
+    "@tachibtc/taurus-wallet-aggregator": "0.4.5",
+    "bip32": "^5.0.1",
+    "bip39": "^3.1.0",
+    "bitcoinjs-lib": "^6.1.7",
+    "ecpair": "^2.1.0",
+    "tiny-secp256k1": "^2.2.3",
+    "viem": "^2.38.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "solc": "0.8.28",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}
