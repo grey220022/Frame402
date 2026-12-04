@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "scan": "tsx scripts/scan.ts",
-    "deploy": "tsx scripts/deploy.ts"
+    "deploy": "tsx scripts/redeploy-caps.ts"
   },
   "dependencies": {
     "@noble/curves": "^2.0.1",

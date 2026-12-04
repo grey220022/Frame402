@@ -43,6 +43,7 @@ const PARENT_VALUE = 400_000;
 const FEE = 400;
 const DEPOSIT = PARENT_VALUE - FEE;
 const MAX_PER_BUY = 10_000n;
+const MAX_PER_DAY = 120_000n;
 const STATE_PATH = new URL("../deployments/signet.json", import.meta.url);
 
 type State = {
@@ -257,7 +258,7 @@ async function main() {
   const initCode = encodeDeployData({
     abi,
     bytecode,
-    args: [MAX_PER_BUY],
+    args: [MAX_PER_BUY, MAX_PER_DAY],
   });
 
   async function spendable() {

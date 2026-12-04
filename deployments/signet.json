@@ -6,5 +6,8 @@
   "depositAmount": 399600,
   "vtxoId": "d02b989e55fb0d13bef51d6d2bb86d4fb1603839bec6520bf67807594b0f6088",
   "vaultId": "0735d4fb1eb74f906f8e24db121f573a531cc1515acb21747129e8676e18a503",
-  "contract": "0x377ca3195f1a1d6853736dd2f75dbe21a3ba9bb1"
+  "contract": "0xd703776b6914a698f58c5e0236c5c10997e050a3",
+  "capDeployTx": "5b650b5ac504480d78ce91f4314116e037ad0b4a79752ea3c04b3820664578ae",
+  "capPerBuy": 10000,
+  "capPerDay": 100000
 }
