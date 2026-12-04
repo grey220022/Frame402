@@ -28,12 +28,19 @@ type Media = {
   durationMs: number;
 };
 
-type Step = { tone: "info" | "ok" | "stop"; text: string };
+type Step = { tone: "info" | "ok" | "stop"; text: string; href?: string };
+
+type Settlement = {
+  txHash: string;
+  explorer: string;
+  phase: "broadcast" | "confirmed";
+  priceSats?: number;
+};
 
 const emptySteps: Step[] = [];
 
-function encodePayment(listingId: string, priceSats: number) {
-  const bytes = new TextEncoder().encode(JSON.stringify({ scheme: "exact", listingId, priceSats }));
+function encodeTx(txHash: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify({ txHash }));
   let binary = "";
   bytes.forEach((byte) => {
     binary += String.fromCharCode(byte);
@@ -49,6 +56,7 @@ export default function HomePage() {
   const [media, setMedia] = useState<Media | null>(null);
   const [frame, setFrame] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [settlement, setSettlement] = useState<Settlement | null>(null);
   const [capNote, setCapNote] = useState("Only the contract owner can change this.");
 
   useEffect(() => {
@@ -103,14 +111,41 @@ export default function HomePage() {
         tone: "info",
         text: `Cheapest is ${cheapest.name} at ${cheapest.priceSats.toLocaleString()} sats. Selected ${offer.provider} at ${price.toLocaleString()} sats.`,
       },
-      { tone: "info", text: "Provider answered 402 Payment Required. The agent does not hold the sats." },
+      { tone: "info", text: "402 Payment Required. Broadcasting buy() on Tachi signet." },
+    ]);
+
+    const payResponse = await fetch("/api/pay", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ listingId: offer.listingId }),
+    });
+    const payBody = (await payResponse.json()) as { txHash?: string; message?: string; error?: string; explorer?: string };
+    if (!payResponse.ok || !payBody.txHash) {
+      setSteps((current) => [
+        ...current,
+        { tone: "stop", text: payBody.message ?? payBody.error ?? "The wallet did not broadcast buy()." },
+      ]);
+      setBusy(false);
+      return;
+    }
+
+    const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
+    setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast" });
+
+    setSteps((current) => [
+      ...current,
+      {
+        tone: "info",
+        text: `Broadcast ${payBody.txHash}. The provider is reading that transaction from the chain.`,
+        href: payBody.explorer,
+      },
     ]);
 
     const paid = await fetch("/api/generate", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-payment": encodePayment(offer.listingId, price),
+        "x-payment": encodeTx(payBody.txHash),
       },
       body: payload,
     });
@@ -120,6 +155,8 @@ export default function HomePage() {
       media?: Media;
       provider?: string;
       priceSats?: number;
+      explorer?: string;
+      txHash?: string;
     };
 
     if (paid.status === 403 || result.error === "OverCap") {
@@ -135,18 +172,25 @@ export default function HomePage() {
     }
 
     if (!paid.ok || !result.media) {
-      setSteps((current) => [...current, { tone: "stop", text: result.error ?? "Payment failed." }]);
+      setSteps((current) => [...current, { tone: "stop", text: result.message ?? result.error ?? "Payment failed." }]);
       setBusy(false);
       return;
     }
 
     setMedia(result.media);
     setFrame(0);
+    setSettlement({
+      txHash: result.txHash ?? payBody.txHash,
+      explorer: result.explorer ?? explorer,
+      phase: "confirmed",
+      priceSats: result.priceSats,
+    });
     setSteps((current) => [
       ...current,
       {
         tone: "ok",
-        text: `Paid ${result.priceSats?.toLocaleString()} sats to ${result.provider}. Under the cap, so the mock model ran.`,
+        text: `Receipt confirmed. buy() settled ${result.priceSats?.toLocaleString()} sats in ${result.txHash}.`,
+        href: result.explorer,
       },
     ]);
     setBusy(false);
@@ -171,8 +215,8 @@ export default function HomePage() {
         <p className="font-mono text-xs tracking-[0.22em] text-[#e8a84a]">FRAME402 · TACHI SIGNET</p>
         <h1 className="mt-3 font-serif text-5xl leading-none">Buy a frame. Keep the cap.</h1>
         <p className="mt-4 max-w-xl text-[#d9d0c3]">
-          Pick text to image or text to video. The agent takes the cheapest quote, gets an HTTP 402, and pays only if the
-          contract cap allows it. Seedance 2.5 is mocked.
+          Pick text to image or text to video. The wallet broadcasts buy() on Tachi signet, and the server returns a frame
+          only after that transaction's receipt succeeds. Seedance 2.5 is mocked.
         </p>
 
         <div className="mt-8 flex gap-2" role="tablist" aria-label="Generation type">
@@ -271,6 +315,27 @@ export default function HomePage() {
       </section>
 
       <section className="flex flex-col gap-4">
+        {settlement ? (
+          <div className="rounded-[28px] border border-[#e8a84a]/70 bg-[#e8a84a]/10 p-5">
+            <p className="font-mono text-xs tracking-[0.18em] text-[#e8a84a]">
+              {settlement.phase === "confirmed" ? "RECEIPT CONFIRMED" : "JUST BROADCAST"}
+            </p>
+            <p className="mt-3 break-all font-mono text-sm leading-6">{settlement.txHash}</p>
+            <a
+              href={settlement.explorer}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-4 inline-flex rounded-full bg-[#e8a84a] px-4 py-2 text-sm font-medium text-[#14120e]"
+            >
+              Open this transaction
+            </a>
+            <p className="mt-3 text-sm text-[#d9d0c3]">
+              {settlement.phase === "confirmed"
+                ? `This receipt paid ${settlement.priceSats?.toLocaleString()} sats. A second generate with the same transaction is rejected.`
+                : "This is the transaction just sent to Tachi signet. The image waits for its receipt."}
+            </p>
+          </div>
+        ) : null}
         <div className="overflow-hidden rounded-[28px] bg-[#f4efe6] text-[#14120e] min-h-[320px]">
           {media ? (
             <div>
@@ -298,7 +363,12 @@ export default function HomePage() {
                     : "border-white/10 text-[#d9d0c3]"
               }`}
             >
-              {step.text}
+              {step.text}{" "}
+              {step.href ? (
+                <a className="underline" href={step.href} target="_blank" rel="noreferrer">
+                  explorer
+                </a>
+              ) : null}
             </li>
           ))}
         </ol>

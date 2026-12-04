@@ -1,3 +1,4 @@
+import { PaymentError, verifyBuy } from "@/lib/chain";
 import { chooseListing, listingsFor, type Modality } from "@/lib/market";
 import { renderListing } from "@/lib/generate";
 import { CONTRACT_ADDRESS, MAX_PER_BUY_SATS } from "@/lib/policy";
@@ -32,6 +33,7 @@ function paymentRequired(modality: Modality, listingId?: string) {
           maxAmountRequired: String(chosen.priceSats),
           payTo: CONTRACT_ADDRESS,
           listingId: chosen.id,
+          productId: chosen.productId,
           provider: chosen.name,
           model: chosen.model,
           modality,
@@ -67,37 +69,40 @@ export async function POST(request: Request) {
   const payment = request.headers.get("x-payment");
   if (!payment) return paymentRequired(modality, listingId);
 
-  let claimedPrice = NaN;
+  let txHash = "";
   try {
-    const decoded = JSON.parse(Buffer.from(payment, "base64url").toString("utf8")) as { priceSats?: unknown };
-    claimedPrice = Number(decoded.priceSats);
+    const decoded = JSON.parse(Buffer.from(payment, "base64url").toString("utf8")) as { txHash?: unknown };
+    txHash = typeof decoded.txHash === "string" ? decoded.txHash.toLowerCase().replace(/^0x/, "") : "";
   } catch {
     return Response.json({ error: "Unreadable X-PAYMENT header." }, { status: 400 });
   }
-
-  if (claimedPrice !== chosen.priceSats) {
-    return Response.json({ error: "Payment does not match the quote.", priceSats: chosen.priceSats }, { status: 402 });
+  if (!/^[0-9a-f]{64}$/.test(txHash)) {
+    return Response.json({ error: "X-PAYMENT must carry a Tachi transaction hash." }, { status: 400 });
   }
 
-  if (chosen.priceSats > MAX_PER_BUY_SATS) {
-    return Response.json(
-      {
-        error: "OverCap",
-        message: `${chosen.name} costs ${chosen.priceSats} sats. The cap is ${MAX_PER_BUY_SATS} sats per purchase.`,
-        priceSats: chosen.priceSats,
-        capSats: MAX_PER_BUY_SATS,
-        provider: chosen.name,
-      },
-      { status: 403 },
-    );
+  try {
+    const settled = await verifyBuy(txHash, chosen.productId, chosen.priceSats);
+    const media = renderListing(chosen, prompt);
+    return Response.json({
+      paid: true,
+      txHash: settled.txHash,
+      explorer: settled.explorer,
+      priceSats: settled.priceSats,
+      capSats: MAX_PER_BUY_SATS,
+      provider: chosen.name,
+      media,
+    });
+  } catch (error) {
+    if (error instanceof PaymentError) {
+      return Response.json(
+        {
+          error: error.message.includes("OverCap") ? "OverCap" : "PaymentError",
+          message: error.message,
+          txHash,
+        },
+        { status: error.status },
+      );
+    }
+    throw error;
   }
-
-  const media = renderListing(chosen, prompt);
-  return Response.json({
-    paid: true,
-    priceSats: chosen.priceSats,
-    capSats: MAX_PER_BUY_SATS,
-    provider: chosen.name,
-    media,
-  });
 }

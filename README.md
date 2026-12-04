@@ -18,11 +18,13 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The page is already the API: image and video are two tabs, and both go through the same 402 route. This local server checks the 10,000 sat cap and then calls the mock generator. It does not broadcast a new signet transaction. The on-chain `buy` and the rejected `OverCap` call are the signet proof below.
+Open [http://localhost:3000](http://localhost:3000). The page and the API are the same Next.js process. Image and video are two tabs. Each one goes through HTTP 402, then a real signet transaction.
+
+`/api/pay` is the wallet. It reads `../seed` and broadcasts `buy` on the deployed contract. `/api/generate` does not hold that key. It loads the transaction from Tachi, checks that the call is `buy` for the quoted product, and returns a frame only when the receipt status is success. One transaction can pay for one generation.
 
 1. Choose **Text to image** or **Text to video**.
-2. Enter a prompt and press generate. The agent picks the cheapest quote, receives `402 Payment Required`, and pays because the price is under the 10,000 sat cap. Text to video calls the mocked **Seedance 2.5** model and plays a short storyboard.
-3. Press the expensive listing (40,000 sats for a still, 50,000 sats for Seedance 2.5 Ultra). The server answers `403 OverCap` and does not call the model.
+2. Enter a prompt and press generate. The agent picks the cheapest quote and receives `402 Payment Required`. Text to image buys product 1 for 2,000 sats. Text to video buys product 2 for 8,000 sats and plays the mocked **Seedance 2.5** storyboard. Both wait for a signet receipt.
+3. On **Text to video**, press **Seedance 2.5 Ultra** (50,000 sats, product 3). The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast and the model is not called.
 4. Press **Ask the agent to raise the cap**. The API answers `403 Forbidden`. The agent has no owner key.
 
 Stop the dev server with Ctrl+C.
@@ -34,7 +36,7 @@ The frontend and the Route Handler API deploy as one project.
 1. Import this repository in Vercel.
 2. Set **Root Directory** to `web`.
 3. Framework preset: Next.js. Build command `npm run build`, output left as the Next.js default.
-4. No environment variables are required for the mock. Leave `OWNER_KEY` unset so the cap cannot be changed from the deployed app.
+4. Leave `OWNER_KEY` unset so the cap cannot be changed from the deployed app. Broadcasting `buy` needs the signet seed, which stays in `../seed` on the machine you run locally. Do not put that seed in Vercel.
 
 ## Why this fits Tachi
 
@@ -56,9 +58,9 @@ This sits on two of the published tracks at once:
 1. The user submits a prompt in the client and chooses image or video.
 2. The server asks registered providers for a quote. The agent keeps the cheapest offer that can serve that modality.
 3. The chosen provider responds **402 Payment Required**, with the listing id and the price in sats.
-4. The agent calls `buy(id)` on the Tachi contract. It does not receive the sats and it does not choose a new cap.
-5. If the price is within the cap and the contract balance covers it, the purchase settles and the provider generates the asset.
-6. If the price is over the cap, the contract reverts with `OverCap`. The provider is not called. The prompt never gets a chance to move the funds.
+4. The wallet broadcasts `buy(id)`. The agent does not receive the sats and it does not choose a new cap.
+5. The provider loads that transaction from Tachi. A successful receipt whose call is `buy` for this listing settles the purchase, and the provider generates the asset.
+6. If the price is over the cap, `buy` reverts with `OverCap` before a transaction is broadcast. There is no successful receipt, so the provider is not called.
 
 ```mermaid
 sequenceDiagram
@@ -142,14 +144,16 @@ Both outcomes are on signet. The allowed action and the rejected action are the 
 | --- | --- |
 | `web/` | Next.js client and HTTP 402 API. This is the Vercel project root. |
 | `web/app/page.tsx` | Prompt box, image/video switch, quote list, result |
-| `web/app/api/generate/route.ts` | Agent: cheapest quote, 402 challenge, cap check, then the mock model |
+| `web/app/api/pay/route.ts` | Wallet: simulate `buy`, broadcast it on signet, wait for the receipt |
+| `web/app/api/generate/route.ts` | 402 challenge, then accept the frame only after the chain receipt succeeds |
+| `web/lib/chain.ts` | Decode the Tachi transaction and read `buy` plus the receipt |
 | `web/app/api/cap/route.ts` | Owner-only cap change. Refuses callers without `OWNER_KEY`. |
 | `web/lib/generate.ts` | Mock Seedance 2.5 (video) and still-image generator |
 | `contracts/ProductVault.sol` | On-chain treasury and spending cap |
 | `scripts/run.ts` | Compile, fund the vault, deploy, list offers, `buy`, and show the rejected call |
 | `deployments/signet.json` | Vault, VTXO, and contract addresses from the signet run |
 
-The client sends the prompt. The Next.js API collects provider quotes and speaks 402. The contract is the settlement rule: the local API enforces the same 10,000 sat cap before it calls a model.
+The client sends the prompt. The Next.js API collects provider quotes and speaks 402. The provider then asks Tachi for the transaction and will not generate until the receipt shows `buy` succeeded.
 
 ## Run the signet flow
 

@@ -6,6 +6,8 @@ export type Listing = {
   model: string;
   modality: Modality;
   priceSats: number;
+  /** ProductVault product id already listed on signet. */
+  productId: number;
   /** Mock generator. Seedance 2.5 is the video model used in this demo. */
   generator: "lumen" | "seedance-2.5";
 };
@@ -17,22 +19,7 @@ export const LISTINGS: readonly Listing[] = [
     model: "lumen-still",
     modality: "image",
     priceSats: 2_000,
-    generator: "lumen",
-  },
-  {
-    id: "atelier-print",
-    name: "Atelier Print",
-    model: "atelier-print",
-    modality: "image",
-    priceSats: 7_000,
-    generator: "lumen",
-  },
-  {
-    id: "platinum-still",
-    name: "Platinum Still",
-    model: "platinum-still",
-    modality: "image",
-    priceSats: 40_000,
+    productId: 1,
     generator: "lumen",
   },
   {
@@ -41,6 +28,7 @@ export const LISTINGS: readonly Listing[] = [
     model: "seedance-2.5",
     modality: "video",
     priceSats: 8_000,
+    productId: 2,
     generator: "seedance-2.5",
   },
   {
@@ -49,6 +37,7 @@ export const LISTINGS: readonly Listing[] = [
     model: "seedance-2.5-ultra",
     modality: "video",
     priceSats: 50_000,
+    productId: 3,
     generator: "seedance-2.5",
   },
 ];

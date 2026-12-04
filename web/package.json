@@ -7,9 +7,18 @@
     "start": "next start"
   },
   "dependencies": {
+    "@noble/curves": "^2.0.1",
+    "@tachibtc/tachi-sdk-ts": "0.3.0",
+    "@tachibtc/taurus-wallet-aggregator": "0.4.5",
+    "bip32": "^5.0.1",
+    "bip39": "^3.1.0",
+    "bitcoinjs-lib": "^6.1.7",
+    "ecpair": "^2.1.0",
     "next": "^15.5.4",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "tiny-secp256k1": "^2.2.3",
+    "viem": "^2.38.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.13",
