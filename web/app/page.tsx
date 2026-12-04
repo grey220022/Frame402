@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CONTRACT_ADDRESS, MAX_PER_BUY_TOKENS } from "@/lib/policy";
+import Link from "next/link";
+import { MAX_PER_BUY_TOKENS } from "@/lib/policy";
 import type { Modality } from "@/lib/market";
 
 type QuoteRow = { id: string; name: string; model: string; modality: Modality; priceTokens: number };
@@ -57,7 +58,6 @@ export default function HomePage() {
   const [frame, setFrame] = useState(0);
   const [busy, setBusy] = useState(false);
   const [settlement, setSettlement] = useState<Settlement | null>(null);
-  const [capNote, setCapNote] = useState("Only the contract owner can change this.");
 
   useEffect(() => {
     void fetch("/api/marketplace")
@@ -196,23 +196,18 @@ export default function HomePage() {
     setBusy(false);
   }
 
-  async function tryRaiseCap() {
-    const response = await fetch("/api/cap", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ capTokens: 100_000 }),
-    });
-    const body = (await response.json()) as { message?: string; error?: string };
-    setCapNote(body.message ?? body.error ?? `HTTP ${response.status}`);
-  }
-
   const visible = listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens);
   const premium = visible.find((listing) => listing.priceTokens > MAX_PER_BUY_TOKENS);
 
   return (
     <main className="mx-auto grid max-w-6xl gap-8 px-5 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:px-8">
       <section>
-        <p className="font-mono text-xs tracking-[0.22em] text-[#e8a84a]">FRAME402 · TACHI SIGNET</p>
+        <div className="flex items-center justify-between gap-4">
+          <p className="font-mono text-xs tracking-[0.22em] text-[#e8a84a]">FRAME402 · TACHI SIGNET</p>
+          <Link href="/account" className="text-sm underline">
+            Balance
+          </Link>
+        </div>
         <h1 className="mt-3 font-serif text-5xl leading-none">Buy a frame. Keep the cap.</h1>
         <p className="mt-4 max-w-xl text-[#d9d0c3]">
           Pick text to image or text to video. The wallet broadcasts buy() on Tachi signet, and the server returns a frame
@@ -299,19 +294,6 @@ export default function HomePage() {
           })}
         </ul>
 
-        <div className="mt-6 rounded-2xl border border-white/10 px-4 py-3 text-sm">
-          <div className="flex items-center justify-between gap-4">
-            <span>Spending cap</span>
-            <span className="font-mono">{MAX_PER_BUY_TOKENS.toLocaleString()} tokens / buy</span>
-          </div>
-          <p className="mt-2 text-[#b7aa9a]">{capNote}</p>
-          <button type="button" onClick={() => void tryRaiseCap()} className="mt-3 text-sm underline">
-            Ask the agent to raise the cap
-          </button>
-          <p className="mt-3 font-mono text-[11px] text-[#8d8274]">
-            {CONTRACT_ADDRESS}
-          </p>
-        </div>
       </section>
 
       <section className="flex flex-col gap-4">

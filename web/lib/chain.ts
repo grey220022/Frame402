@@ -4,7 +4,7 @@ import path from "node:path";
 import { TachiClient } from "@tachibtc/tachi-sdk-ts";
 import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, type Hex } from "viem";
 import { serialize } from "./mutex";
-import { CONTRACT_ADDRESS } from "./policy";
+import { ACCOUNT_ADDRESS, CONTRACT_ADDRESS } from "./policy";
 import { VAULT_ABI } from "./vaultAbi";
 
 export const TACHI_RPC = "https://rpc-signet.tachibtc.com";
@@ -109,6 +109,33 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: n
     priceTokens,
     explorer: `https://signet.tachibtcscan.com/tx/${txHash}`,
   };
+}
+
+export async function readAccount(): Promise<{ address: string; balanceTokens: number; capTokens: number }> {
+  const [balanceTokens, capTokens] = await Promise.all([
+    readUint("balanceOf", [ACCOUNT_ADDRESS]),
+    readUint("maxPerBuy"),
+  ]);
+  return { address: ACCOUNT_ADDRESS, balanceTokens, capTokens };
+}
+
+async function readUint(functionName: "balanceOf" | "maxPerBuy", args: readonly [`0x${string}`] | readonly [] = []): Promise<number> {
+  const data = encodeFunctionData({
+    abi: VAULT_ABI,
+    functionName,
+    args,
+  });
+  const call = await tachi.evmCall({ to: CONTRACT_ADDRESS, data });
+  if (call.status !== 1 || !call.return_data) {
+    throw new PaymentError(`Could not read ${functionName} from the contract.`, 502);
+  }
+  const decoded = decodeFunctionResult({
+    abi: VAULT_ABI,
+    functionName,
+    data: call.return_data as Hex,
+  });
+  const value = Array.isArray(decoded) ? decoded[0] : decoded;
+  return Number(value);
 }
 
 async function productPrice(productId: number): Promise<number> {
