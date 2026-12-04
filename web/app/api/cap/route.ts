@@ -1,4 +1,4 @@
-import { MAX_PER_BUY_SATS } from "@/lib/policy";
+import { MAX_PER_BUY_TOKENS } from "@/lib/policy";
 
 export const dynamic = "force-dynamic";
 
@@ -13,16 +13,16 @@ export async function POST(request: Request) {
     return Response.json(
       {
         error: "Forbidden",
-        capSats: MAX_PER_BUY_SATS,
+        capTokens: MAX_PER_BUY_TOKENS,
         message: "Only the owner can change the spending cap.",
       },
       { status: 403 },
     );
   }
 
-  const body = (await request.json().catch(() => null)) as { capSats?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { capTokens?: unknown } | null;
   return Response.json({
     ok: true,
-    capSats: typeof body?.capSats === "number" ? body.capSats : MAX_PER_BUY_SATS,
+    capTokens: typeof body?.capTokens === "number" ? body.capTokens : MAX_PER_BUY_TOKENS,
   });
 }

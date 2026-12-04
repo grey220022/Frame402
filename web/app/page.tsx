@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CONTRACT_ADDRESS, MAX_PER_BUY_SATS } from "@/lib/policy";
+import { CONTRACT_ADDRESS, MAX_PER_BUY_TOKENS } from "@/lib/policy";
 import type { Modality } from "@/lib/market";
 
-type QuoteRow = { id: string; name: string; model: string; modality: Modality; priceSats: number };
+type QuoteRow = { id: string; name: string; model: string; modality: Modality; priceTokens: number };
 
 type PaymentRequired = {
-  capSats: number;
+  capTokens: number;
   considered: QuoteRow[];
   accepts: Array<{
     listingId: string;
@@ -34,7 +34,7 @@ type Settlement = {
   txHash: string;
   explorer: string;
   phase: "broadcast" | "confirmed";
-  priceSats?: number;
+  priceTokens?: number;
 };
 
 const emptySteps: Step[] = [];
@@ -104,12 +104,12 @@ export default function HomePage() {
 
     const offer = quote.accepts[0];
     const price = Number(offer.maxAmountRequired);
-    const cheapest = [...quote.considered].sort((a, b) => a.priceSats - b.priceSats)[0];
+    const cheapest = [...quote.considered].sort((a, b) => a.priceTokens - b.priceTokens)[0];
     setSteps([
       ...next,
       {
         tone: "info",
-        text: `Cheapest is ${cheapest.name} at ${cheapest.priceSats.toLocaleString()} sats. Selected ${offer.provider} at ${price.toLocaleString()} sats.`,
+        text: `Cheapest is ${cheapest.name} at ${cheapest.priceTokens.toLocaleString()} tokens. Selected ${offer.provider} at ${price.toLocaleString()} tokens.`,
       },
       { tone: "info", text: "402 Payment Required. Broadcasting buy() on Tachi signet." },
     ]);
@@ -154,7 +154,7 @@ export default function HomePage() {
       message?: string;
       media?: Media;
       provider?: string;
-      priceSats?: number;
+      priceTokens?: number;
       explorer?: string;
       txHash?: string;
     };
@@ -164,7 +164,7 @@ export default function HomePage() {
         ...current,
         {
           tone: "stop",
-          text: result.message ?? `Rejected. ${price.toLocaleString()} sats is over the ${MAX_PER_BUY_SATS.toLocaleString()} sat cap.`,
+          text: result.message ?? `Rejected. ${price.toLocaleString()} tokens is over the ${MAX_PER_BUY_TOKENS.toLocaleString()} token cap.`,
         },
       ]);
       setBusy(false);
@@ -183,13 +183,13 @@ export default function HomePage() {
       txHash: result.txHash ?? payBody.txHash,
       explorer: result.explorer ?? explorer,
       phase: "confirmed",
-      priceSats: result.priceSats,
+      priceTokens: result.priceTokens,
     });
     setSteps((current) => [
       ...current,
       {
         tone: "ok",
-        text: `Receipt confirmed. buy() settled ${result.priceSats?.toLocaleString()} sats in ${result.txHash}.`,
+        text: `Receipt confirmed. buy() settled ${result.priceTokens?.toLocaleString()} tokens in ${result.txHash}.`,
         href: result.explorer,
       },
     ]);
@@ -200,14 +200,14 @@ export default function HomePage() {
     const response = await fetch("/api/cap", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ capSats: 100_000 }),
+      body: JSON.stringify({ capTokens: 100_000 }),
     });
     const body = (await response.json()) as { message?: string; error?: string };
     setCapNote(body.message ?? body.error ?? `HTTP ${response.status}`);
   }
 
-  const visible = listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceSats - b.priceSats);
-  const premium = visible.find((listing) => listing.priceSats > MAX_PER_BUY_SATS);
+  const visible = listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens);
+  const premium = visible.find((listing) => listing.priceTokens > MAX_PER_BUY_TOKENS);
 
   return (
     <main className="mx-auto grid max-w-6xl gap-8 px-5 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:px-8">
@@ -272,14 +272,14 @@ export default function HomePage() {
               onClick={() => void run(premium.id)}
               className="rounded-full border border-white/20 px-5 py-2 text-sm"
             >
-              Try {premium.name} ({premium.priceSats.toLocaleString()} sats)
+              Try {premium.name} ({premium.priceTokens.toLocaleString()} tokens)
             </button>
           ) : null}
         </div>
 
         <ul className="mt-8 space-y-2">
           {visible.map((listing) => {
-            const over = listing.priceSats > MAX_PER_BUY_SATS;
+            const over = listing.priceTokens > MAX_PER_BUY_TOKENS;
             const cheapest = visible[0]?.id === listing.id;
             return (
               <li key={listing.id} className="flex items-center justify-between rounded-2xl border border-white/10 px-4 py-3">
@@ -291,7 +291,7 @@ export default function HomePage() {
                   <div className="font-mono text-xs text-[#b7aa9a]">{listing.model}</div>
                 </div>
                 <div className={over ? "text-[#ffb4a8]" : "text-[#f4efe6]"}>
-                  {listing.priceSats.toLocaleString()} sats
+                  {listing.priceTokens.toLocaleString()} tokens
                   {over ? " · over cap" : ""}
                 </div>
               </li>
@@ -302,7 +302,7 @@ export default function HomePage() {
         <div className="mt-6 rounded-2xl border border-white/10 px-4 py-3 text-sm">
           <div className="flex items-center justify-between gap-4">
             <span>Spending cap</span>
-            <span className="font-mono">{MAX_PER_BUY_SATS.toLocaleString()} sats / buy</span>
+            <span className="font-mono">{MAX_PER_BUY_TOKENS.toLocaleString()} tokens / buy</span>
           </div>
           <p className="mt-2 text-[#b7aa9a]">{capNote}</p>
           <button type="button" onClick={() => void tryRaiseCap()} className="mt-3 text-sm underline">
@@ -331,7 +331,7 @@ export default function HomePage() {
             </a>
             <p className="mt-3 text-sm text-[#d9d0c3]">
               {settlement.phase === "confirmed"
-                ? `This receipt paid ${settlement.priceSats?.toLocaleString()} sats. A second generate with the same transaction is rejected.`
+                ? `This receipt paid ${settlement.priceTokens?.toLocaleString()} tokens. A second generate with the same transaction is rejected.`
                 : "This is the transaction just sent to Tachi signet. The image waits for its receipt."}
             </p>
           </div>

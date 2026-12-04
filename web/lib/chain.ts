@@ -34,16 +34,16 @@ export function explainRevert(returnData?: string): string {
 export type SettledBuy = {
   txHash: string;
   productId: number;
-  priceSats: number;
+  priceTokens: number;
   explorer: string;
 };
 
 /** Load the signed transaction from Tachi and accept it only if `buy(productId)` succeeded. */
-export function verifyBuy(txHash: string, productId: number, quoteSats: number): Promise<SettledBuy> {
-  return serialize(() => verifyBuyLocked(txHash, productId, quoteSats));
+export function verifyBuy(txHash: string, productId: number, quoteTokens: number): Promise<SettledBuy> {
+  return serialize(() => verifyBuyLocked(txHash, productId, quoteTokens));
 }
 
-async function verifyBuyLocked(txHash: string, productId: number, quoteSats: number): Promise<SettledBuy> {
+async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: number): Promise<SettledBuy> {
   const spent = loadSpent();
   if (spent.has(txHash)) {
     throw new PaymentError("This transaction already paid for a generation.", 409);
@@ -95,9 +95,9 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteSats: num
     );
   }
 
-  const priceSats = await productPrice(productId);
-  if (priceSats !== quoteSats) {
-    throw new PaymentError(`Contract price is ${priceSats} sats. The quote was ${quoteSats}.`, 402);
+  const priceTokens = await productPrice(productId);
+  if (priceTokens !== quoteTokens) {
+    throw new PaymentError(`Contract price is ${priceTokens} tokens. The quote was ${quoteTokens}.`, 402);
   }
 
   spent.add(txHash);
@@ -106,7 +106,7 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteSats: num
   return {
     txHash,
     productId,
-    priceSats,
+    priceTokens,
     explorer: `https://signet.tachibtcscan.com/tx/${txHash}`,
   };
 }

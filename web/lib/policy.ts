@@ -1,5 +1,9 @@
-/** Same ceiling as ProductVault.maxPerBuy on signet. Only the contract owner can change the on-chain value. */
-export const MAX_PER_BUY_SATS = 10_000;
+/**
+ * Same ceiling as ProductVault.maxPerBuy on signet.
+ * The unit is the contract's internal token balance, not sats held by the vault.
+ * Only the contract owner can change the on-chain value. Gas is still paid in sats.
+ */
+export const MAX_PER_BUY_TOKENS = 10_000;
 
 export const CONTRACT_ADDRESS = "0x377ca3195f1a1d6853736dd2f75dbe21a3ba9bb1";
 

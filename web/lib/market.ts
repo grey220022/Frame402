@@ -5,7 +5,7 @@ export type Listing = {
   name: string;
   model: string;
   modality: Modality;
-  priceSats: number;
+  priceTokens: number;
   /** ProductVault product id already listed on signet. */
   productId: number;
   /** Mock generator. Seedance 2.5 is the video model used in this demo. */
@@ -18,7 +18,7 @@ export const LISTINGS: readonly Listing[] = [
     name: "Lumen Still",
     model: "lumen-still",
     modality: "image",
-    priceSats: 2_000,
+    priceTokens: 2_000,
     productId: 1,
     generator: "lumen",
   },
@@ -27,7 +27,7 @@ export const LISTINGS: readonly Listing[] = [
     name: "Seedance 2.5",
     model: "seedance-2.5",
     modality: "video",
-    priceSats: 8_000,
+    priceTokens: 8_000,
     productId: 2,
     generator: "seedance-2.5",
   },
@@ -36,14 +36,14 @@ export const LISTINGS: readonly Listing[] = [
     name: "Seedance 2.5 Ultra",
     model: "seedance-2.5-ultra",
     modality: "video",
-    priceSats: 50_000,
+    priceTokens: 50_000,
     productId: 3,
     generator: "seedance-2.5",
   },
 ];
 
 export function listingsFor(modality: Modality): Listing[] {
-  return LISTINGS.filter((listing) => listing.modality === modality).sort((a, b) => a.priceSats - b.priceSats);
+  return LISTINGS.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens);
 }
 
 /** Cheapest quote for the modality, unless the caller pins a listing. */

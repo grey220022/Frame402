@@ -1,7 +1,7 @@
 import { PaymentError, verifyBuy } from "@/lib/chain";
 import { chooseListing, listingsFor, type Modality } from "@/lib/market";
 import { renderListing } from "@/lib/generate";
-import { CONTRACT_ADDRESS, MAX_PER_BUY_SATS } from "@/lib/policy";
+import { CONTRACT_ADDRESS, MAX_PER_BUY_TOKENS } from "@/lib/policy";
 
 export const dynamic = "force-dynamic";
 
@@ -18,19 +18,19 @@ function paymentRequired(modality: Modality, listingId?: string) {
     {
       x402Version: 1,
       error: "Payment Required",
-      capSats: MAX_PER_BUY_SATS,
+      capTokens: MAX_PER_BUY_TOKENS,
       considered: considered.map((listing) => ({
         id: listing.id,
         name: listing.name,
         model: listing.model,
-        priceSats: listing.priceSats,
+        priceTokens: listing.priceTokens,
       })),
       accepts: [
         {
           scheme: "exact",
           network: "tachi-signet",
-          asset: "sats",
-          maxAmountRequired: String(chosen.priceSats),
+          asset: "tokens",
+          maxAmountRequired: String(chosen.priceTokens),
           payTo: CONTRACT_ADDRESS,
           listingId: chosen.id,
           productId: chosen.productId,
@@ -81,14 +81,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const settled = await verifyBuy(txHash, chosen.productId, chosen.priceSats);
+    const settled = await verifyBuy(txHash, chosen.productId, chosen.priceTokens);
     const media = renderListing(chosen, prompt);
     return Response.json({
       paid: true,
       txHash: settled.txHash,
       explorer: settled.explorer,
-      priceSats: settled.priceSats,
-      capSats: MAX_PER_BUY_SATS,
+      priceTokens: settled.priceTokens,
+      capTokens: MAX_PER_BUY_TOKENS,
       provider: chosen.name,
       media,
     });

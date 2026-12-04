@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return Response.json({
       txHash: sent.txHash,
       productId: listing.productId,
-      priceSats: listing.priceSats,
+      priceTokens: listing.priceTokens,
       explorer: `https://signet.tachibtcscan.com/tx/${sent.txHash}`,
     });
   } catch (error) {

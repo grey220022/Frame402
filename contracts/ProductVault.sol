@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// Spending-capped shop. Balances are sats stored in the contract.
-/// buy() reverts when a product costs more than maxPerBuy.
+/// Spending-capped shop. Balances are internal tokens, not native sats.
+/// buy() moves that token balance and reverts when a product costs more than maxPerBuy.
 contract ProductVault {
     address public owner;
     uint256 public maxPerBuy;

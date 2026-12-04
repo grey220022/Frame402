@@ -333,7 +333,8 @@ async function main() {
       }),
     });
   };
-  // 1 coffee 2_000, 2 notebook 8_000, 3 hoodie 50_000 (over the 10_000 cap)
+  // Product prices are internal tokens, not sats taken from the vault.
+  // 1 text-to-image 2_000, 2 text-to-video 8_000, 3 premium video 50_000 (over the 10_000 token cap)
   await list(2_000n, 20n);
   await list(8_000n, 10n);
   await list(50_000n, 5n);
