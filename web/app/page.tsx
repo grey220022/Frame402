@@ -205,7 +205,7 @@ export default function HomePage() {
         <div className="flex items-center justify-between gap-4">
           <p className="font-mono text-xs tracking-[0.22em] text-[#e8a84a]">FRAME402 · TACHI SIGNET</p>
           <Link href="/account" className="text-sm underline">
-            Balance
+            Account
           </Link>
         </div>
         <h1 className="mt-3 font-serif text-5xl leading-none">Buy a frame. Keep the cap.</h1>
