@@ -30,7 +30,7 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
 
   async function connectWallet() {
     if (!window.ethereum) {
-      setNote("No browser wallet found. Open this page with a wallet extension if you want to try cap updates.");
+      setNote("No browser wallet found. Install one if you want to try changing the caps.");
       return;
     }
     const accounts = (await window.ethereum.request({ method: "eth_requestAccounts" })) as string[];
@@ -46,11 +46,11 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
     const perBuy = Number(capTokens);
     const perDay = Number(dailyCapTokens);
     if (!Number.isInteger(perBuy) || perBuy <= 0 || !Number.isInteger(perDay) || perDay <= 0) {
-      setNote("Both caps must be positive whole numbers.");
+      setNote("Both ceilings need positive whole numbers.");
       return;
     }
     if (perDay < perBuy) {
-      setNote("Daily cap must be greater than or equal to the per-buy cap.");
+      setNote("The daily ceiling has to be at least as high as the per-buy ceiling.");
       return;
     }
 
@@ -85,11 +85,11 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
         txHash?: string;
         explorer?: string;
       };
-      setNote(body.message ?? (response.ok ? "Caps updated." : `HTTP ${response.status}`));
+      setNote(body.message ?? (response.ok ? "Ceilings updated on Tachi." : `HTTP ${response.status}`));
       if (body.txHash) setTxHash(body.txHash);
       router.refresh();
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "Cap update failed.");
+      setNote(error instanceof Error ? error.message : "The cap update failed.");
     } finally {
       setBusy(false);
     }
@@ -99,9 +99,10 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
     <section className="mt-8 rounded-[28px] border border-white/10 px-5 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm text-[#b7aa9a]">Cap controls</p>
+          <p className="text-sm text-[#b7aa9a]">Owner-only rewrite</p>
           <p className="mt-1 text-sm text-[#d9d0c3]">
-            Connect a wallet and sign. Only the owner address can submit a successful cap update.
+            Connect a wallet and try to raise the ceilings. The agent has no path here. Only the owner can land the
+            update.
           </p>
         </div>
         <button
@@ -117,15 +118,14 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
         Connected: {connectedAddress ?? "not connected"}
       </p>
       <p className={`mt-2 text-sm ${isOwner ? "text-[#d7ffe4]" : "text-[#d9d0c3]"}`}>
-        {isOwner ? "This wallet matches the owner address." : "A non-owner wallet can try, but the update will be rejected."}
-      </p>
-      <p className="mt-2 text-sm text-[#8d8274]">
-        The owner wallet here must match Tachi's owner address exactly, not just the raw BTC key in another format.
+        {isOwner
+          ? "Owner matched. A signed update can go through."
+          : "Any other wallet can try. The contract will refuse it."}
       </p>
 
       <div className="mt-5 grid gap-3 md:grid-cols-2">
         <label className="block">
-          <span className="text-sm text-[#b7aa9a]">Per-buy cap</span>
+          <span className="text-sm text-[#b7aa9a]">Per-buy ceiling</span>
           <input
             value={capTokens}
             onChange={(event) => setCapTokens(event.target.value)}
@@ -134,7 +134,7 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
           />
         </label>
         <label className="block">
-          <span className="text-sm text-[#b7aa9a]">Daily cap</span>
+          <span className="text-sm text-[#b7aa9a]">Daily ceiling</span>
           <input
             value={dailyCapTokens}
             onChange={(event) => setDailyCapTokens(event.target.value)}
@@ -150,7 +150,7 @@ export function AccountClient({ account }: { account: AccountSnapshot }) {
         onClick={() => void updateCaps()}
         className="mt-4 rounded-full bg-[#e8a84a] px-5 py-2 text-sm font-medium text-[#14120e] disabled:opacity-50"
       >
-        {busy ? "Updating…" : "Update caps"}
+        {busy ? "Broadcasting…" : "Try raising the ceilings"}
       </button>
 
       {note ? <p className="mt-4 text-sm text-[#d9d0c3]">{note}</p> : null}
