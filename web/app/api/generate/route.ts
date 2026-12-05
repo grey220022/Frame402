@@ -5,6 +5,8 @@ import { renderListing } from "@/lib/generate";
 import { CONTRACT_ADDRESS } from "@/lib/policy";
 
 export const dynamic = "force-dynamic";
+/** Wait for Taurus-broadcast buy() receipts on signet. */
+export const maxDuration = 60;
 
 type Body = {
   prompt?: unknown;

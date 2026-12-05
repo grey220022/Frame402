@@ -200,15 +200,7 @@ export default function HomePage() {
       return;
     }
 
-    const paid = await fetch("/api/generate", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-payment": encodeTx(payTxHash),
-      },
-      body: payload,
-    });
-    const result = (await paid.json()) as {
+    type PaidBody = {
       error?: string;
       message?: string;
       media?: Media;
@@ -218,6 +210,41 @@ export default function HomePage() {
       txHash?: string;
       agentId?: number;
     };
+
+    let paid: Response | null = null;
+    let result: PaidBody = {};
+    for (let attempt = 0; attempt < 8; attempt++) {
+      paid = await fetch("/api/generate", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-payment": encodeTx(payTxHash),
+        },
+        body: payload,
+      });
+      result = (await paid.json()) as PaidBody;
+      const pending =
+        paid.status === 402 &&
+        /not in a block|No transaction with that hash|did not return a receipt/i.test(
+          result.message ?? result.error ?? "",
+        );
+      if (!pending) break;
+      setSteps((current) => [
+        ...current.filter((step) => !step.text.startsWith("Waiting for receipt")),
+        {
+          tone: "info",
+          text: `Waiting for receipt on signet… (${attempt + 1}/8)`,
+          href: explorer,
+        },
+      ]);
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+
+    if (!paid) {
+      setSteps((current) => [...current, { tone: "stop", text: "Payment verification did not run." }]);
+      setBusy(false);
+      return;
+    }
 
     if (paid.status === 403 || result.error === "OverCap" || result.error === "Poor") {
       setSettlement({

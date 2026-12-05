@@ -10,7 +10,16 @@ import { VAULT_ABI } from "./vaultAbi";
 export const TACHI_RPC = "https://rpc-signet.tachibtc.com";
 export const tachi = new TachiClient({ baseUrl: TACHI_RPC });
 
-const SPENT_PATH = path.join(process.cwd(), ".spent-txs.json");
+const SPENT_PATH =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join("/tmp", "frame402-spent-txs.json")
+    : path.join(process.cwd(), ".spent-txs.json");
+
+const memorySpent = new Set<string>();
+
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export class PaymentError extends Error {
   readonly status: number;
@@ -65,15 +74,22 @@ async function verifyBuyLocked(
   quoteTokens: number,
 ): Promise<SettledBuy> {
   const spent = loadSpent();
-  if (spent.has(txHash)) {
+  if (spent.has(txHash) || memorySpent.has(txHash)) {
     throw new PaymentError("This transaction already paid for a generation.", 409);
   }
 
-  let hex: string;
-  try {
-    const raw = await tachi.getRawTransaction(txHash);
-    hex = raw.hex;
-  } catch {
+  // Taurus returns the hash before the node always has the raw tx / receipt.
+  let hex = "";
+  for (let attempt = 0; attempt < 45; attempt++) {
+    try {
+      const raw = await tachi.getRawTransaction(txHash);
+      hex = raw.hex;
+      break;
+    } catch {
+      await sleep(1_000);
+    }
+  }
+  if (!hex) {
     throw new PaymentError("No transaction with that hash is on Tachi yet.", 402);
   }
 
@@ -103,21 +119,25 @@ async function verifyBuyLocked(
     throw new PaymentError(`Transaction bought product ${boughtProduct}, not ${productId}.`, 402);
   }
 
-  let receipt;
-  try {
-    receipt = await tachi.getEvmReceipt(txHash);
-  } catch (error) {
-    const pending = error instanceof Error && error.message.includes("no evm receipt");
-    throw new PaymentError(pending ? "Transaction is not in a block yet." : "Tachi did not return a receipt.", 402);
+  let receipt: Awaited<ReturnType<typeof tachi.getEvmReceipt>> | undefined;
+  for (let attempt = 0; attempt < 45; attempt++) {
+    try {
+      receipt = await tachi.getEvmReceipt(txHash);
+      break;
+    } catch (error) {
+      const pending = error instanceof Error && error.message.includes("no evm receipt");
+      if (!pending && attempt > 2) {
+        throw new PaymentError("Tachi did not return a receipt.", 402);
+      }
+      await sleep(1_000);
+    }
+  }
+  if (!receipt) {
+    throw new PaymentError("Transaction is not in a block yet.", 402);
   }
   if (receipt.status !== 1) {
     const reason = explainRevert(receipt.return_data);
-    throw new PaymentError(
-      reason === "OverCap" || reason === "OverDailyCap"
-        ? `Receipt status 0: the contract reverted with ${reason}.`
-        : `Receipt status 0: the contract reverted with ${reason}.`,
-      403,
-    );
+    throw new PaymentError(`Receipt status 0: the contract reverted with ${reason}.`, 403);
   }
 
   const priceTokens = await productPrice(productId);
@@ -125,8 +145,13 @@ async function verifyBuyLocked(
     throw new PaymentError(`Contract price is ${priceTokens} tokens. The quote was ${quoteTokens}.`, 402);
   }
 
+  memorySpent.add(txHash);
   spent.add(txHash);
-  writeFileSync(SPENT_PATH, JSON.stringify([...spent], null, 2));
+  try {
+    writeFileSync(SPENT_PATH, JSON.stringify([...spent], null, 2));
+  } catch {
+    // Vercel / serverless FS can be read-only outside /tmp; memorySpent still covers this instance.
+  }
 
   return {
     txHash,
