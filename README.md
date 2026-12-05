@@ -20,13 +20,13 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The page and the API are the same Next.js process.
 
-`/api/pay` is the wallet. It reads `../seed` and broadcasts `buy(agentId, productId)` on the deployed contract. `/api/generate` does not hold that key. It loads the transaction from Tachi, checks that the call is `buy` for the chosen agent and product, and returns a mock frame only when the receipt status is success. One transaction can pay for one generation.
+Studio and Agents both sign with **[Taurus Vault](https://chromewebstore.google.com/detail/taurus-vault/jelaccmjgipfegedpbdlgmmhikjhmnlo)** (`window.tachi` → `signEvmTx`). `/api/generate` never holds a key: it loads the tx from Tachi, checks it is `buy(agentId, productId)` for the chosen listing, and returns a mock frame only when the receipt succeeds. One tx pays for one generation. Local `/api/pay` still exists for seed-based demos; the public site does not need `seed`.
 
-1. In **Studio**, pick a paying agent (agent1 / agent2 / agent3), then **Text to image** or **Text to video**.
-2. Enter a prompt and press generate. The agent picks the cheapest provider quote and receives `402 Payment Required`. Image providers start at 1,500 tokens (provider1). Video providers start at 6,500 tokens (provider7). Both wait for a signet receipt.
-3. Press a premium listing that sits over that agent's per-buy cap. The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast.
-4. Open **Agents** at [http://localhost:3000/agents](http://localhost:3000/agents). Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
-5. On **Agents**, install and connect **[Taurus Vault](https://chromewebstore.google.com/detail/taurus-vault/jelaccmjgipfegedpbdlgmmhikjhmnlo)** (`window.tachi` — same extension Remix uses, not MetaMask/Xverse). Top up and cap updates are approved in the extension via `signEvmTx`. Cap changes still revert on-chain unless the connected key is the contract owner.
+1. Install Taurus Vault, then open **Studio**. Pick a paying agent (agent1 / agent2 / agent3), then **Text to image** or **Text to video**.
+2. Enter a prompt and press generate. The agent picks the cheapest provider quote, receives `402 Payment Required`, and asks Taurus to broadcast `buy`. Image providers start at 1,500 tokens (provider1). Video providers start at 6,500 tokens (provider7).
+3. Press a premium listing that sits over that agent's per-buy cap. `buy` still broadcasts; the receipt reverts with `OverCap` so funds stay put — useful for explorer demos.
+4. Open **Agents**. Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
+5. Top up and cap updates are approved in Taurus via `signEvmTx`. Cap changes still revert on-chain unless the connected key is the contract owner.
 
 Stop the dev server with Ctrl+C.
 
@@ -38,7 +38,7 @@ The frontend and the Route Handler API deploy as one project. Repo: [grey220022/
 2. Set **Root Directory** to `web` (important — the Next app is not at the repo root).
 3. Framework preset: Next.js. Build command `npm run build`, Install `npm install`. Leave output as default.
 4. Deploy. No env vars are required for the static Studio / Agents UI and chain reads.
-5. **Do not upload `seed`.** Studio `/api/pay` (server-side buy broadcast) needs the local seed; on Vercel that route will fail without it. Agents top-up / cap updates go through the **Taurus Vault** extension in the browser and do not need the seed on Vercel.
+5. **Do not upload `seed`.** Public Studio / Agents buy, top-up, and caps all go through **Taurus Vault** in the browser — no server key on Vercel.
 
 CLI alternative (from your machine, after `vercel login`):
 
@@ -147,7 +147,7 @@ Network: Bitcoin Signet, Tachi chain `tachi-signet-1`, SatVM chain id `141369556
 
 | | |
 | --- | --- |
-| Contract | [`0x758fa66d2d557f950d74f1a5ca9f19afd2f55755`](https://signet.tachibtcscan.com/address/0x758fa66d2d557f950d74f1a5ca9f19afd2f55755) |
+| Contract | [`0x8bf42e5595421b02c59c9b6fdf12e929a7227c06`](https://signet.tachibtcscan.com/address/0x8bf42e5595421b02c59c9b6fdf12e929a7227c06) |
 | Deploy | [`82b4fb2196…69626`](https://signet.tachibtcscan.com/tx/82b4fb21962b9a47d0c9649aee3dfcc83741379bc495463c20bcf2ff38669626) |
 | Owner | `0x1efb456c0c54a41d761d3969038887bd117bca70` |
 | TAURUS vault | `tb1p57ysjvfu9ar9tlldvw00q7t3hcn5v6s6nh4wctcw22j9z5a7d4gqejgcyd` |

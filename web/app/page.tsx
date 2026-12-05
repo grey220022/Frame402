@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AGENTS, type AgentProfile } from "@/lib/agents";
+import { LISTINGS, type Modality } from "@/lib/market";
 import { MAX_PER_BUY_TOKENS } from "@/lib/policy";
-import type { Modality } from "@/lib/market";
+import { buyWithTaurus, TAURUS_EXTENSION_URL } from "@/lib/taurusBrowser";
 
 type QuoteRow = { id: string; name: string; model: string; modality: Modality; priceTokens: number };
 
@@ -157,69 +158,53 @@ export default function HomePage() {
       },
       {
         tone: "info",
-        text: `402 Payment Required. Broadcasting buy(${agentId}, product) for ${selectedAgent.name}.`,
+        text: `402 Payment Required. Approve buy(${agentId}, product) in Taurus Vault for ${selectedAgent.name}.`,
       },
     ]);
 
-    const payResponse = await fetch("/api/pay", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ listingId: offer.listingId, agentId }),
-    });
-    const payBody = (await payResponse.json()) as {
-      txHash?: string;
-      message?: string;
-      error?: string;
-      explorer?: string;
-    };
+    const listing = LISTINGS.find((item) => item.id === offer.listingId);
+    if (!listing) {
+      setSteps((current) => [...current, { tone: "stop", text: "Unknown listing." }]);
+      setBusy(false);
+      return;
+    }
 
-    if (payBody.txHash) {
-      const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
-      if (!payResponse.ok) {
-        setSettlement({
-          txHash: payBody.txHash,
-          explorer,
-          phase: "reverted",
-          agentId,
-          priceTokens: price,
-          reason: payBody.error ?? "reverted",
-        });
-        setSteps((current) => [
-          ...current,
-          {
-            tone: "stop",
-            text: payBody.message ?? `On-chain revert (${payBody.error ?? "failed"}). Funds untouched.`,
-            href: explorer,
-          },
-        ]);
-        setBusy(false);
-        return;
-      }
-
-      setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast", agentId });
+    let payTxHash = "";
+    let explorer = "";
+    try {
+      const sent = await buyWithTaurus(agentId, listing.productId);
+      payTxHash = sent.txHash;
+      explorer = `https://signet.tachibtcscan.com/tx/${payTxHash}`;
+      setSettlement({ txHash: payTxHash, explorer, phase: "broadcast", agentId });
       setSteps((current) => [
         ...current,
         {
           tone: "info",
-          text: `Broadcast ${payBody.txHash}. The provider is reading that transaction from the chain.`,
+          text: `Broadcast ${payTxHash}. The provider is reading that transaction from the chain.`,
           href: explorer,
         },
       ]);
-    } else {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Taurus did not broadcast buy().";
+      const overCap = /OverCap|OverDailyCap|Poor|reverted|Forbidden/i.test(message);
       setSteps((current) => [
         ...current,
-        { tone: "stop", text: payBody.message ?? payBody.error ?? "The wallet did not broadcast buy()." },
+        {
+          tone: "stop",
+          text: overCap
+            ? message
+            : `${message} Install/open Taurus Vault: ${TAURUS_EXTENSION_URL}`,
+        },
       ]);
       setBusy(false);
       return;
     }
 
-    const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
     const paid = await fetch("/api/generate", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-payment": encodeTx(payBody.txHash),
+        "x-payment": encodeTx(payTxHash),
       },
       body: payload,
     });
@@ -236,7 +221,7 @@ export default function HomePage() {
 
     if (paid.status === 403 || result.error === "OverCap" || result.error === "Poor") {
       setSettlement({
-        txHash: result.txHash ?? payBody.txHash,
+        txHash: result.txHash ?? payTxHash,
         explorer: result.explorer ?? explorer,
         phase: "reverted",
         agentId,
@@ -273,7 +258,7 @@ export default function HomePage() {
     setMedia(result.media);
     setFrame(0);
     setSettlement({
-      txHash: result.txHash ?? payBody.txHash,
+      txHash: result.txHash ?? payTxHash,
       explorer: result.explorer ?? explorer,
       phase: "confirmed",
       priceTokens: result.priceTokens,

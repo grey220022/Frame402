@@ -94,8 +94,8 @@ contract ProductVault {
         products[id] = Product(price, stock);
     }
 
+    /// Anyone may execute a buy; spend is still gated by that agent's balance and caps.
     function buy(uint256 agentId, uint256 productId) external {
-        if (msg.sender != owner) revert Forbidden();
         Agent storage a = agents[agentId];
         if (!a.exists) revert UnknownAgent();
         Product storage p = products[productId];

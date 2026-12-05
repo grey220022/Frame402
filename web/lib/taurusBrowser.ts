@@ -86,7 +86,7 @@ export async function connectTaurus(): Promise<{ provider: TachiProvider; accoun
   };
 }
 
-async function signCall(functionName: "topUp" | "setAgentCaps", args: readonly unknown[]) {
+async function signCall(functionName: "topUp" | "setAgentCaps" | "buy", args: readonly unknown[]) {
   const { provider, account } = await connectTaurus();
   const data = encodeFunctionData({
     abi: VAULT_ABI,
@@ -116,6 +116,10 @@ export function topUpWithTaurus(agentId: number, sats: number) {
 
 export function setCapsWithTaurus(agentId: number, perBuy: number, perDay: number) {
   return signCall("setAgentCaps", [BigInt(agentId), BigInt(perBuy), BigInt(perDay)]);
+}
+
+export function buyWithTaurus(agentId: number, productId: number) {
+  return signCall("buy", [BigInt(agentId), BigInt(productId)]);
 }
 
 export function pubKeyToHint(pubKey: string): string {

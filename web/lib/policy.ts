@@ -1,4 +1,4 @@
-export const CONTRACT_ADDRESS = "0x758fa66d2d557f950d74f1a5ca9f19afd2f55755";
+export const CONTRACT_ADDRESS = "0x8bf42e5595421b02c59c9b6fdf12e929a7227c06";
 
 /** EVM address of the signet key that owns the contract. */
 export const ACCOUNT_ADDRESS = "0x1efb456c0c54a41d761d3969038887bd117bca70";
