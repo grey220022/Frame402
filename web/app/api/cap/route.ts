@@ -1,17 +1,19 @@
 import { recoverMessageAddress } from "viem";
+import { agentById } from "@/lib/agents";
 import { capUpdateMessage } from "@/lib/capMessage";
-import { PaymentError, readCaps } from "@/lib/chain";
+import { PaymentError, readAgent } from "@/lib/chain";
 import { ACCOUNT_ADDRESS } from "@/lib/policy";
 import { broadcastCapUpdate } from "@/lib/wallet";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
- * Mirrors ProductVault.setCaps. The browser wallet proves which EVM address is
- * asking; the server-side owner seed still signs the Tachi transaction.
+ * Owner-only agent cap change. Browser wallet proves identity; seed broadcasts setAgentCaps.
  */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
+    agentId?: unknown;
     capTokens?: unknown;
     dailyCapTokens?: unknown;
     address?: unknown;
@@ -19,12 +21,16 @@ export async function POST(request: Request) {
     issuedAt?: unknown;
   } | null;
 
+  const agentId = typeof body?.agentId === "number" ? body.agentId : Number(body?.agentId);
   const capTokens = typeof body?.capTokens === "number" ? body.capTokens : NaN;
   const dailyCapTokens = typeof body?.dailyCapTokens === "number" ? body.dailyCapTokens : NaN;
   const address = typeof body?.address === "string" ? body.address : "";
   const signature = typeof body?.signature === "string" ? body.signature : "";
   const issuedAt = typeof body?.issuedAt === "string" ? body.issuedAt : "";
 
+  if (!Number.isInteger(agentId) || !agentById(agentId)) {
+    return Response.json({ error: "BadRequest", message: "Unknown agent." }, { status: 400 });
+  }
   if (!Number.isFinite(capTokens) || capTokens <= 0 || !Number.isInteger(capTokens)) {
     return Response.json({ error: "BadRequest", message: "Per-buy cap must be a positive integer." }, { status: 400 });
   }
@@ -46,18 +52,19 @@ export async function POST(request: Request) {
     return Response.json({ error: "Expired", message: "The wallet signature is too old. Sign again." }, { status: 400 });
   }
 
-  const message = capUpdateMessage(capTokens, dailyCapTokens, issuedAt);
+  const message = capUpdateMessage(agentId, capTokens, dailyCapTokens, issuedAt);
   const recovered = await recoverMessageAddress({ message, signature: signature as `0x${string}` }).catch(() => null);
   if (!recovered || recovered.toLowerCase() !== address.toLowerCase()) {
     return Response.json({ error: "Forbidden", message: "Wallet signature does not match the connected address." }, { status: 403 });
   }
   if (address.toLowerCase() !== ACCOUNT_ADDRESS.toLowerCase()) {
-    const caps = await readCaps();
+    const caps = await readAgent(agentId).catch(() => null);
     return Response.json(
       {
         error: "Forbidden",
-        capTokens: caps.capTokens,
-        dailyCapTokens: caps.dailyCapTokens,
+        agentId,
+        capTokens: caps?.capTokens,
+        dailyCapTokens: caps?.dailyCapTokens,
         message: "Only the contract owner can change these caps.",
       },
       { status: 403 },
@@ -65,9 +72,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const sent = await broadcastCapUpdate(capTokens, dailyCapTokens);
+    const sent = await broadcastCapUpdate(agentId, capTokens, dailyCapTokens);
     return Response.json({
       ok: true,
+      agentId,
       capTokens,
       dailyCapTokens,
       txHash: sent.txHash,

@@ -8,19 +8,73 @@ export type Listing = {
   priceTokens: number;
   /** ProductVault product id already listed on signet. */
   productId: number;
-  /** Mock generator. Seedance 2.5 is the video model used in this demo. */
-  generator: "lumen" | "seedance-2.5";
+  /** Mock generator family. */
+  generator: "still" | "video";
 };
 
 export const LISTINGS: readonly Listing[] = [
+  {
+    id: "ember-still",
+    name: "Ember Still",
+    model: "ember-still",
+    modality: "image",
+    priceTokens: 1_500,
+    productId: 1,
+    generator: "still",
+  },
   {
     id: "lumen-still",
     name: "Lumen Still",
     model: "lumen-still",
     modality: "image",
     priceTokens: 2_000,
-    productId: 1,
-    generator: "lumen",
+    productId: 2,
+    generator: "still",
+  },
+  {
+    id: "atelier-print",
+    name: "Atelier Print",
+    model: "atelier-print",
+    modality: "image",
+    priceTokens: 3_500,
+    productId: 3,
+    generator: "still",
+  },
+  {
+    id: "papergrain",
+    name: "Papergrain",
+    model: "papergrain",
+    modality: "image",
+    priceTokens: 5_000,
+    productId: 4,
+    generator: "still",
+  },
+  {
+    id: "inkfield",
+    name: "Inkfield",
+    model: "inkfield",
+    modality: "image",
+    priceTokens: 7_000,
+    productId: 5,
+    generator: "still",
+  },
+  {
+    id: "platinum-still",
+    name: "Platinum Still",
+    model: "platinum-still",
+    modality: "image",
+    priceTokens: 40_000,
+    productId: 6,
+    generator: "still",
+  },
+  {
+    id: "clipforge",
+    name: "Clipforge",
+    model: "clipforge",
+    modality: "video",
+    priceTokens: 6_500,
+    productId: 7,
+    generator: "video",
   },
   {
     id: "seedance-2.5",
@@ -28,8 +82,17 @@ export const LISTINGS: readonly Listing[] = [
     model: "seedance-2.5",
     modality: "video",
     priceTokens: 8_000,
-    productId: 2,
-    generator: "seedance-2.5",
+    productId: 8,
+    generator: "video",
+  },
+  {
+    id: "framecut",
+    name: "Framecut",
+    model: "framecut",
+    modality: "video",
+    priceTokens: 12_000,
+    productId: 9,
+    generator: "video",
   },
   {
     id: "seedance-2.5-ultra",
@@ -37,8 +100,8 @@ export const LISTINGS: readonly Listing[] = [
     model: "seedance-2.5-ultra",
     modality: "video",
     priceTokens: 50_000,
-    productId: 3,
-    generator: "seedance-2.5",
+    productId: 10,
+    generator: "video",
   },
 ];
 

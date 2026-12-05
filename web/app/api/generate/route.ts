@@ -1,4 +1,5 @@
-import { PaymentError, readCaps, verifyBuy } from "@/lib/chain";
+import { PaymentError, readAgent, verifyBuy } from "@/lib/chain";
+import { agentById } from "@/lib/agents";
 import { chooseListing, listingsFor, type Modality } from "@/lib/market";
 import { renderListing } from "@/lib/generate";
 import { CONTRACT_ADDRESS } from "@/lib/policy";
@@ -9,17 +10,27 @@ type Body = {
   prompt?: unknown;
   modality?: unknown;
   listingId?: unknown;
+  agentId?: unknown;
 };
 
-async function paymentRequired(modality: Modality, listingId?: string) {
+function parseAgentId(value: unknown): number | null {
+  const id = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  if (!Number.isInteger(id) || !agentById(id)) return null;
+  return id;
+}
+
+async function paymentRequired(modality: Modality, agentId: number, listingId?: string) {
   const considered = listingsFor(modality);
   const chosen = chooseListing(modality, listingId);
-  const { capTokens } = await readCaps();
+  const agent = await readAgent(agentId);
   return Response.json(
     {
       x402Version: 1,
       error: "Payment Required",
-      capTokens,
+      agentId,
+      capTokens: agent.capTokens,
+      dailyCapTokens: agent.dailyCapTokens,
+      balanceTokens: agent.balanceTokens,
       considered: considered.map((listing) => ({
         id: listing.id,
         name: listing.name,
@@ -35,6 +46,7 @@ async function paymentRequired(modality: Modality, listingId?: string) {
           payTo: CONTRACT_ADDRESS,
           listingId: chosen.id,
           productId: chosen.productId,
+          agentId,
           provider: chosen.name,
           model: chosen.model,
           modality,
@@ -52,12 +64,16 @@ export async function POST(request: Request) {
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   const modality = body?.modality;
   const listingId = typeof body?.listingId === "string" ? body.listingId : undefined;
+  const agentId = parseAgentId(body?.agentId);
 
   if (!prompt) {
     return Response.json({ error: "Enter a prompt." }, { status: 400 });
   }
   if (modality !== "image" && modality !== "video") {
     return Response.json({ error: "Choose text to image or text to video." }, { status: 400 });
+  }
+  if (!agentId) {
+    return Response.json({ error: "Choose an agent." }, { status: 400 });
   }
 
   let chosen;
@@ -68,7 +84,7 @@ export async function POST(request: Request) {
   }
 
   const payment = request.headers.get("x-payment");
-  if (!payment) return paymentRequired(modality, listingId);
+  if (!payment) return paymentRequired(modality, agentId, listingId);
 
   let txHash = "";
   try {
@@ -82,15 +98,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const settled = await verifyBuy(txHash, chosen.productId, chosen.priceTokens);
-    const { capTokens } = await readCaps();
+    const settled = await verifyBuy(txHash, agentId, chosen.productId, chosen.priceTokens);
     const media = renderListing(chosen, prompt);
     return Response.json({
       paid: true,
       txHash: settled.txHash,
       explorer: settled.explorer,
+      agentId: settled.agentId,
       priceTokens: settled.priceTokens,
-      capTokens,
       provider: chosen.name,
       media,
     });
@@ -98,7 +113,7 @@ export async function POST(request: Request) {
     if (error instanceof PaymentError) {
       return Response.json(
         {
-          error: error.message.includes("OverCap") ? "OverCap" : "PaymentError",
+          error: error.message.includes("OverCap") || error.message.includes("OverDailyCap") ? "OverCap" : "PaymentError",
           message: error.message,
           txHash,
         },

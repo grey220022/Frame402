@@ -6,8 +6,31 @@
   "depositAmount": 399600,
   "vtxoId": "d02b989e55fb0d13bef51d6d2bb86d4fb1603839bec6520bf67807594b0f6088",
   "vaultId": "0735d4fb1eb74f906f8e24db121f573a531cc1515acb21747129e8676e18a503",
-  "contract": "0xd703776b6914a698f58c5e0236c5c10997e050a3",
-  "capDeployTx": "5b650b5ac504480d78ce91f4314116e037ad0b4a79752ea3c04b3820664578ae",
+  "contract": "0xf3fe2475c021c0d56d3a02b04d1cd7d4d4babd2a",
+  "capDeployTx": "479042478c225add4f54b37c7b63cc6f7c3b95cece1a35987a38b8744677ac0c",
   "capPerBuy": 10000,
-  "capPerDay": 100000
+  "capPerDay": 100000,
+  "agents": [
+    {
+      "id": 1,
+      "name": "Scout",
+      "maxPerBuy": 5000,
+      "maxPerDay": 20000,
+      "topUp": 15000
+    },
+    {
+      "id": 2,
+      "name": "Courier",
+      "maxPerBuy": 9000,
+      "maxPerDay": 120000,
+      "topUp": 30000
+    },
+    {
+      "id": 3,
+      "name": "Steward",
+      "maxPerBuy": 3000,
+      "maxPerDay": 15000,
+      "topUp": 8000
+    }
+  ]
 }

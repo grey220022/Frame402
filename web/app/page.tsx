@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AGENTS, type AgentProfile } from "@/lib/agents";
 import { MAX_PER_BUY_TOKENS } from "@/lib/policy";
 import type { Modality } from "@/lib/market";
 
 type QuoteRow = { id: string; name: string; model: string; modality: Modality; priceTokens: number };
 
 type PaymentRequired = {
+  agentId: number;
   capTokens: number;
+  balanceTokens: number;
   considered: QuoteRow[];
   accepts: Array<{
     listingId: string;
@@ -16,6 +19,7 @@ type PaymentRequired = {
     model: string;
     modality: Modality;
     maxAmountRequired: string;
+    agentId: number;
   }>;
 };
 
@@ -36,9 +40,14 @@ type Settlement = {
   explorer: string;
   phase: "broadcast" | "confirmed";
   priceTokens?: number;
+  agentId?: number;
 };
 
-const emptySteps: Step[] = [];
+type AgentLive = {
+  balanceTokens: number;
+  capTokens: number;
+  dailyCapTokens: number;
+};
 
 function encodeTx(txHash: string) {
   const bytes = new TextEncoder().encode(JSON.stringify({ txHash }));
@@ -51,23 +60,46 @@ function encodeTx(txHash: string) {
 
 export default function HomePage() {
   const [modality, setModality] = useState<Modality>("image");
+  const [agentId, setAgentId] = useState(AGENTS[1]?.id ?? 1);
   const [prompt, setPrompt] = useState("A red paper boat crossing a night market, rain on the lanterns");
   const [listings, setListings] = useState<QuoteRow[]>([]);
-  const [capTokens, setCapTokens] = useState(MAX_PER_BUY_TOKENS);
-  const [steps, setSteps] = useState<Step[]>(emptySteps);
+  const [agentLive, setAgentLive] = useState<AgentLive | null>(null);
+  const [steps, setSteps] = useState<Step[]>([]);
   const [media, setMedia] = useState<Media | null>(null);
   const [frame, setFrame] = useState(0);
   const [busy, setBusy] = useState(false);
   const [settlement, setSettlement] = useState<Settlement | null>(null);
 
+  const selectedAgent = useMemo(() => AGENTS.find((agent) => agent.id === agentId) as AgentProfile, [agentId]);
+  const capTokens = agentLive?.capTokens ?? MAX_PER_BUY_TOKENS;
+
   useEffect(() => {
     void fetch("/api/marketplace")
       .then((response) => response.json())
-      .then((body: { listings: QuoteRow[]; capTokens?: number }) => {
+      .then((body: { listings: QuoteRow[] }) => {
         setListings(body.listings);
-        if (typeof body.capTokens === "number") setCapTokens(body.capTokens);
       });
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`/api/agent?id=${agentId}`)
+      .then((response) => response.json())
+      .then((body: AgentLive & { error?: string }) => {
+        if (cancelled || body.error) return;
+        setAgentLive({
+          balanceTokens: body.balanceTokens,
+          capTokens: body.capTokens,
+          dailyCapTokens: body.dailyCapTokens,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setAgentLive(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId]);
 
   useEffect(() => {
     if (!media || media.modality !== "video" || media.frames.length < 2) return;
@@ -85,13 +117,13 @@ export default function HomePage() {
       {
         tone: "info",
         text: listingId
-          ? "Asking for that listing, not the cheapest one."
-          : `Comparing ${modality === "image" ? "text-to-image" : "text-to-video"} quotes.`,
+          ? `${selectedAgent.name} will try that listing, not the cheapest one.`
+          : `${selectedAgent.name} is comparing ${modality === "image" ? "text-to-image" : "text-to-video"} quotes.`,
       },
     ];
     setSteps(next);
 
-    const payload = JSON.stringify({ prompt, modality, listingId });
+    const payload = JSON.stringify({ prompt, modality, listingId, agentId });
     const quoted = await fetch("/api/generate", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -113,15 +145,23 @@ export default function HomePage() {
         tone: "info",
         text: `Cheapest is ${cheapest.name} at ${cheapest.priceTokens.toLocaleString()} tokens. Selected ${offer.provider} at ${price.toLocaleString()} tokens.`,
       },
-      { tone: "info", text: "402 Payment Required. Broadcasting buy() on Tachi signet." },
+      {
+        tone: "info",
+        text: `402 Payment Required. Broadcasting buy(${agentId}, product) for ${selectedAgent.name}.`,
+      },
     ]);
 
     const payResponse = await fetch("/api/pay", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ listingId: offer.listingId }),
+      body: JSON.stringify({ listingId: offer.listingId, agentId }),
     });
-    const payBody = (await payResponse.json()) as { txHash?: string; message?: string; error?: string; explorer?: string };
+    const payBody = (await payResponse.json()) as {
+      txHash?: string;
+      message?: string;
+      error?: string;
+      explorer?: string;
+    };
     if (!payResponse.ok || !payBody.txHash) {
       setSteps((current) => [
         ...current,
@@ -132,7 +172,7 @@ export default function HomePage() {
     }
 
     const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
-    setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast" });
+    setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast", agentId });
 
     setSteps((current) => [
       ...current,
@@ -159,14 +199,17 @@ export default function HomePage() {
       priceTokens?: number;
       explorer?: string;
       txHash?: string;
+      agentId?: number;
     };
 
-    if (paid.status === 403 || result.error === "OverCap") {
+    if (paid.status === 403 || result.error === "OverCap" || result.error === "Poor") {
       setSteps((current) => [
         ...current,
         {
           tone: "stop",
-          text: result.message ?? `Rejected. ${price.toLocaleString()} tokens is over the ${capTokens.toLocaleString()} token cap.`,
+          text:
+            result.message ??
+            `Rejected. ${price.toLocaleString()} tokens is over ${selectedAgent.name}'s ${capTokens.toLocaleString()} token cap.`,
         },
       ]);
       setBusy(false);
@@ -186,15 +229,21 @@ export default function HomePage() {
       explorer: result.explorer ?? explorer,
       phase: "confirmed",
       priceTokens: result.priceTokens,
+      agentId: result.agentId ?? agentId,
     });
     setSteps((current) => [
       ...current,
       {
         tone: "ok",
-        text: `Receipt confirmed. buy() settled ${result.priceTokens?.toLocaleString()} tokens in ${result.txHash}.`,
+        text: `Receipt confirmed. ${selectedAgent.name} paid ${result.priceTokens?.toLocaleString()} tokens via ${result.provider ?? result.media?.provider}.`,
         href: result.explorer,
       },
     ]);
+    setAgentLive((current) =>
+      current && result.priceTokens
+        ? { ...current, balanceTokens: Math.max(0, current.balanceTokens - result.priceTokens) }
+        : current,
+    );
     setBusy(false);
   }
 
@@ -212,11 +261,39 @@ export default function HomePage() {
         </div>
         <h1 className="mt-3 font-serif text-5xl leading-none">Buy a frame. Keep the cap.</h1>
         <p className="mt-4 max-w-xl text-[#d9d0c3]">
-          Pick text to image or text to video. The wallet broadcasts buy() on Tachi signet, and the server returns a frame
-          only after that transaction's receipt succeeds. Seedance 2.5 is mocked.
+          Pick an agent, then text to image or text to video. The agent picks the cheapest provider, broadcasts buy() on
+          Tachi signet, and the server returns a mock frame only after that receipt succeeds.
         </p>
 
-        <div className="mt-8 flex gap-2" role="tablist" aria-label="Generation type">
+        <p className="mt-8 text-sm text-[#b7aa9a]">Paying agent</p>
+        <div className="mt-2 flex flex-wrap gap-2" role="tablist" aria-label="Paying agent">
+          {AGENTS.map((agent) => (
+            <button
+              key={agent.id}
+              type="button"
+              role="tab"
+              aria-selected={agentId === agent.id}
+              onClick={() => {
+                setAgentId(agent.id);
+                setMedia(null);
+                setSteps([]);
+              }}
+              className={`rounded-full px-4 py-2 text-sm ${
+                agentId === agent.id ? "bg-[#f4efe6] text-[#14120e]" : "border border-white/20 text-[#f4efe6]"
+              }`}
+            >
+              {agent.name}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-[#d9d0c3]">
+          {selectedAgent.blurb}
+          {agentLive
+            ? ` · ${agentLive.balanceTokens.toLocaleString()} tokens · per-buy ${agentLive.capTokens.toLocaleString()}`
+            : ""}
+        </p>
+
+        <div className="mt-6 flex gap-2" role="tablist" aria-label="Generation type">
           {(
             [
               ["image", "Text to image"],
@@ -295,7 +372,6 @@ export default function HomePage() {
             );
           })}
         </ul>
-
       </section>
 
       <section className="flex flex-col gap-4">
@@ -315,7 +391,7 @@ export default function HomePage() {
             </a>
             <p className="mt-3 text-sm text-[#d9d0c3]">
               {settlement.phase === "confirmed"
-                ? `This receipt paid ${settlement.priceTokens?.toLocaleString()} tokens. A second generate with the same transaction is rejected.`
+                ? `Agent ${settlement.agentId} paid ${settlement.priceTokens?.toLocaleString()} tokens. A second generate with the same transaction is rejected.`
                 : "This is the transaction just sent to Tachi signet. The image waits for its receipt."}
             </p>
           </div>
@@ -327,11 +403,13 @@ export default function HomePage() {
               <img src={media.frames[frame] ?? media.frames[0]} alt={media.prompt} className="block w-full" />
               <div className="flex items-center justify-between px-5 py-4 text-sm">
                 <span>{media.provider}</span>
-                <span className="font-mono text-xs">{media.modality === "video" ? "Seedance 2.5 mock" : "still"}</span>
+                <span className="font-mono text-xs">{media.modality === "video" ? "video mock" : "still mock"}</span>
               </div>
             </div>
           ) : (
-            <div className="flex min-h-[320px] items-end p-6 font-serif text-3xl">The frame shows up after a payment the cap allows.</div>
+            <div className="flex min-h-[320px] items-end p-6 font-serif text-3xl">
+              The frame shows up after a payment the chosen agent allows.
+            </div>
           )}
         </div>
 

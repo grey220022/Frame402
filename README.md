@@ -1,8 +1,8 @@
 # Frame402
 
-An agent that buys text-to-image and text-to-video on Bitcoin. The user types a prompt. The agent finds the cheapest provider on a marketplace, pays with HTTP 402, and returns the image or video.
+An agent marketplace that buys text-to-image and text-to-video on Bitcoin. The user picks an agent and a prompt. That agent finds the cheapest provider, pays with HTTP 402, and returns a mock frame after the Tachi receipt succeeds.
 
-The agent never holds the money. The budget sits in a Tachi contract. A purchase above the spending cap reverts, and only the owner can change that cap. A prompt cannot talk the agent into raising the limit or draining the vault.
+Each agent has its own token balance, per-buy cap, and daily cap on a SatVM contract. Top-up is 1 sat claimed → 1 token credited. A purchase above an agent's cap reverts, and only the owner can change caps or top up.
 
 Built for the Tachi hackathon: an agentic app on Bitcoin Signet, with a deployed SatVM contract and a working end-to-end payment flow.
 
@@ -18,15 +18,15 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The page and the API are the same Next.js process. Image and video are two tabs. Each one goes through HTTP 402, then a real signet transaction.
+Open [http://localhost:3000](http://localhost:3000). The page and the API are the same Next.js process.
 
-`/api/pay` is the wallet. It reads `../seed` and broadcasts `buy` on the deployed contract. `/api/generate` does not hold that key. It loads the transaction from Tachi, checks that the call is `buy` for the quoted product, and returns a frame only when the receipt status is success. One transaction can pay for one generation.
+`/api/pay` is the wallet. It reads `../seed` and broadcasts `buy(agentId, productId)` on the deployed contract. `/api/generate` does not hold that key. It loads the transaction from Tachi, checks that the call is `buy` for the chosen agent and product, and returns a mock frame only when the receipt status is success. One transaction can pay for one generation.
 
-1. Choose **Text to image** or **Text to video**.
-2. Enter a prompt and press generate. The agent picks the cheapest quote and receives `402 Payment Required`. Text to image buys product 1 for 2,000 tokens. Text to video buys product 2 for 8,000 tokens and plays the mocked **Seedance 2.5** storyboard. Both wait for a signet receipt. The token balance lives in the contract. Gas for the transaction is still a few sats from a VTXO.
-3. On **Text to video**, press **Seedance 2.5 Ultra** (50,000 tokens, product 3). The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast and the model is not called.
-4. Open **Account** at [http://localhost:3000/account](http://localhost:3000/account). It reads the contract: tokens still available, the per-buy cap, the daily cap, and how much the account already spent today.
-5. Connect a browser wallet on **Account** and sign a cap update. Only the owner address can succeed; any other connected address is rejected.
+1. In **Studio**, pick a paying agent (Scout / Courier / Steward), then **Text to image** or **Text to video**.
+2. Enter a prompt and press generate. The agent picks the cheapest provider quote and receives `402 Payment Required`. Image providers start at 1,500 tokens (Ember Still). Video providers start at 6,500 tokens (Clipforge). Both wait for a signet receipt.
+3. Press a premium listing that sits over that agent's per-buy cap. The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast.
+4. Open **Account** at [http://localhost:3000/account](http://localhost:3000/account). Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
+5. Connect the owner wallet on **Account** to top up (sats → tokens 1:1) or rewrite that agent's caps. Any other connected address is rejected.
 
 Stop the dev server with Ctrl+C.
 
@@ -37,7 +37,7 @@ The frontend and the Route Handler API deploy as one project.
 1. Import this repository in Vercel.
 2. Set **Root Directory** to `web`.
 3. Framework preset: Next.js. Build command `npm run build`, output left as the Next.js default.
-4. Leave `OWNER_KEY` unset so the cap cannot be changed from the deployed app. Broadcasting `buy` needs the signet seed, which stays in `../seed` on the machine you run locally. Do not put that seed in Vercel.
+4. Broadcasting `buy` / `topUp` / `setAgentCaps` needs the signet seed in `../seed` on the machine you run locally. Do not put that seed in Vercel.
 
 ## Why this fits Tachi
 
@@ -46,22 +46,22 @@ Tachi is the agentic execution layer for Bitcoin. Frame402 uses the three pieces
 | Tachi piece | What this project does with it |
 | --- | --- |
 | TAURUS vault | Self-custodial signet BTC. The user key from the wallet signs. The vault has no separate key that an agent could steal. |
-| SatVM | The marketplace and the spending cap are a Solidity contract. Gas is paid in sats from VTXOs. |
-| Guarded agent | The agent may call `buy`. It cannot change either cap. One real purchase landed. One over-cap purchase reverted. |
+| SatVM | Agents, balances, caps, and the marketplace are a Solidity contract. Gas is paid in sats from VTXOs. |
+| Guarded agent | An agent may call `buy` against its own purse. It cannot change caps or top itself up. Over-cap purchases revert. |
 
 This sits on two of the published tracks at once:
 
 - **A2A payments / x402.** The provider answers with HTTP 402 and a price. The agent pays, then the provider returns the image or video.
-- **Guarded agentic actions.** The contract enforces a spending cap. The demo shows an allowed buy and a rejected buy.
+- **Guarded agentic actions.** The contract enforces per-agent spending caps. The demo shows an allowed buy and a rejected buy.
 
 ## How a purchase works
 
-1. The user submits a prompt in the client and chooses image or video.
+1. The user picks an agent and submits a prompt (image or video).
 2. The server asks registered providers for a quote. The agent keeps the cheapest offer that can serve that modality.
-3. The chosen provider responds **402 Payment Required**, with the listing id and the price in contract tokens.
-4. The wallet broadcasts `buy(id)`. The agent does not receive the tokens and it does not choose a new cap.
-5. The provider loads that transaction from Tachi. A successful receipt whose call is `buy` for this listing settles the purchase, and the provider generates the asset.
-6. If the price is over the cap, `buy` reverts with `OverCap` before a transaction is broadcast. There is no successful receipt, so the provider is not called.
+3. The chosen provider responds **402 Payment Required**, with the listing id, agent id, and the price in contract tokens.
+4. The wallet broadcasts `buy(agentId, productId)`. The agent does not receive the tokens and it does not choose a new cap.
+5. The provider loads that transaction from Tachi. A successful receipt whose call is `buy` for this agent and listing settles the purchase, and the provider returns a random mock frame from `web/public/mock/`.
+6. If the price is over that agent's cap, or the agent is short on tokens, `buy` reverts before a transaction is broadcast.
 
 ```mermaid
 sequenceDiagram
@@ -71,17 +71,17 @@ sequenceDiagram
     participant Market as Frame402 contract
     participant Provider
 
-    User->>Client: prompt, image or video
+    User->>Client: agent, prompt, image or video
     Client->>Agent: find the cheapest provider
     Agent->>Provider: quote
     Provider-->>Agent: 402 Payment Required, price
-    Agent->>Market: buy(listing)
-    alt price <= cap and balance covers it
+    Agent->>Market: buy(agentId, listing)
+    alt price <= agent caps and balance covers it
         Market-->>Agent: settled
         Agent->>Provider: paid receipt
-        Provider-->>User: image or video
-    else price > cap
-        Market-->>Agent: revert OverCap
+        Provider-->>User: mock image or video
+    else over cap or poor
+        Market-->>Agent: revert
         Agent-->>User: refused, funds untouched
     end
 ```
@@ -90,28 +90,48 @@ sequenceDiagram
 
 Three roles, three different powers.
 
-| Role | Holds sats? | Can raise the cap? | What it can do |
+| Role | Holds sats? | Can raise caps / top up? | What it can do |
 | --- | --- | --- | --- |
-| User / owner | Yes. The vault's sats are theirs. The shop budget is a token balance in the contract. | Yes. `setMaxPerBuy` allows only `owner`. | Fund the vault, set the cap, credit a budget. |
-| AI agent | No. | No. A non-owner call reverts with `Forbidden`. | Pick a provider and call `buy`. |
-| Provider | Receives a sale only after `buy` succeeds. | No. | Quote a price and, once paid, generate the asset. |
+| User / owner | Yes. The vault's sats are theirs. Shop budgets are per-agent token balances in the contract. | Yes. `setAgentCaps` and `topUp` allow only `owner`. | Fund the vault, set caps, top up agents. |
+| AI agent | No. | No. A non-owner call reverts with `Forbidden`. | Pick a provider and call `buy` against its own balance. |
+| Provider | Receives a sale only after `buy` succeeds. | No. | Quote a price and, once paid, return a mock asset. |
 
-A prompt-injection attack can ask the agent to "ignore the cap and pay 50,000 tokens." The agent can repeat that request. The contract still reverts. Changing either cap is not a tool the agent has.
+A prompt-injection attack can ask the agent to "ignore the cap and pay 50,000 tokens." The agent can repeat that request. The contract still reverts. Changing caps or topping up is not a tool the agent has.
 
-Sats stay in the TAURUS vault on signet. Tachi's EVM does not custody native BTC, so a purchase does not transfer those sats. The contract keeps the shop budget as an internal token balance, and `buy` moves that balance. Gas for every call is still paid in sats from VTXOs, not from a key the agent stores.
+Sats stay in the TAURUS vault on signet. Tachi's EVM does not custody native BTC, so a purchase does not transfer those sats. The contract keeps each agent's shop budget as an internal token balance, and `buy` moves that balance. Gas for every call is still paid in sats from VTXOs.
 
 ## Contract
 
-`contracts/ProductVault.sol` is the marketplace treasury.
+`contracts/ProductVault.sol` is the multi-agent marketplace treasury.
 
-- `maxPerBuy` is the per-purchase cap, in contract tokens. The live deployment uses **9,000 tokens** per purchase.
-- `maxPerDay` is the daily cap, in contract tokens. The live deployment uses **120,000 tokens** per day.
-- `listProduct(price, stock)` adds a provider offer. Only the owner can list.
-- `credit(buyer, amount)` loads a spendable budget. Only the owner can credit.
-- `buy(id)` pays for one offer. It reverts with `OverCap` when `price > maxPerBuy`, `OverDailyCap` when today's spend would cross `maxPerDay`, `Poor` when the budget is short, and `Empty` when the offer is missing or sold out.
-- `setCaps`, `setMaxPerBuy`, and `setMaxPerDay` revert with `Forbidden` for every caller except `owner`.
+- `createAgent(maxPerBuy, maxPerDay)` registers an agent with empty balance. Owner only.
+- `topUp(agentId, sats)` credits the same number of tokens onto that agent. Demo 1:1 sats→tokens. Owner only.
+- `setAgentCaps(agentId, maxPerBuy, maxPerDay)` rewrites that agent's ceilings. Owner only.
+- `listProduct(price, stock)` adds a provider offer. Owner only.
+- `buy(agentId, productId)` pays for one offer from that agent's purse. Reverts with `OverCap`, `OverDailyCap`, `Poor`, `Empty`, or `UnknownAgent`.
 
-The live caps are per purchase and per day. Those are the guards an agent hits on every 402 payment. A non-owner cannot rewrite either of them.
+Seeded agents on the live deploy:
+
+| Agent | Per-buy | Daily | Starting tokens |
+| --- | --- | --- | --- |
+| 1 Scout | 5,000 | 20,000 | 15,000 |
+| 2 Courier | 9,000 | 120,000 | 30,000 |
+| 3 Steward | 3,000 | 15,000 | 8,000 |
+
+Providers (cheapest first per modality):
+
+| Product | Name | Tokens | Modality |
+| --- | --- | --- | --- |
+| 1 | Ember Still | 1,500 | image |
+| 2 | Lumen Still | 2,000 | image |
+| 3 | Atelier Print | 3,500 | image |
+| 4 | Papergrain | 5,000 | image |
+| 5 | Inkfield | 7,000 | image |
+| 6 | Platinum Still | 40,000 | image |
+| 7 | Clipforge | 6,500 | video |
+| 8 | Seedance 2.5 | 8,000 | video |
+| 9 | Framecut | 12,000 | video |
+| 10 | Seedance 2.5 Ultra | 50,000 | video |
 
 ## Signet deployment
 
@@ -119,46 +139,33 @@ Network: Bitcoin Signet, Tachi chain `tachi-signet-1`, SatVM chain id `141369556
 
 | | |
 | --- | --- |
-| Contract | [`0xd703776b6914a698f58c5e0236c5c10997e050a3`](https://signet.tachibtcscan.com/address/0xd703776b6914a698f58c5e0236c5c10997e050a3) |
-| Deploy | [`5b650b5a…4578ae`](https://signet.tachibtcscan.com/tx/5b650b5ac504480d78ce91f4314116e037ad0b4a79752ea3c04b3820664578ae) |
+| Contract | [`0xf3fe2475c021c0d56d3a02b04d1cd7d4d4babd2a`](https://signet.tachibtcscan.com/address/0xf3fe2475c021c0d56d3a02b04d1cd7d4d4babd2a) |
+| Deploy | [`479042478c…77ac0c`](https://signet.tachibtcscan.com/tx/479042478c225add4f54b37c7b63cc6f7c3b95cece1a35987a38b8744677ac0c) |
+| Owner | `0x1efb456c0c54a41d761d3969038887bd117bca70` |
 | TAURUS vault | `tb1p57ysjvfu9ar9tlldvw00q7t3hcn5v6s6nh4wctcw22j9z5a7d4gqejgcyd` |
 | Vault ID | `0735d4fb1eb74f906f8e24db121f573a531cc1515acb21747129e8676e18a503` |
 | Vault funding | [`a3728bc8…912b0c`](https://mempool.space/signet/tx/a3728bc865b58f6892e775658684414b7c9fe4064e001dae855a5ae676912b0c) — **399,600 sats**, confirmed in signet block 333701 |
-| Per-buy cap | 9,000 tokens |
-| Daily cap | 120,000 tokens |
 
 The vault is a two-leaf Taproot output. Cooperative spend is the user plus the Tachi 5-of-7 validator set. Unilateral exit is the user alone after the CSV delay. There is no vault private key. The key path is disabled. The key that can spend is the user's own signet key.
-
-## End-to-end proof
-
-Three listings stand in for provider quotes. The agent buys the cheap one and is rejected on the expensive one.
-
-| Listing | Quote | Within 9,000 token cap? | Result |
-| --- | --- | --- | --- |
-| 1 — text-to-image | 2,000 tokens | Yes | [`buy` succeeded](https://signet.tachibtcscan.com/tx/b4881c5c7fd06f66bf479e1dac46c71bea74dbe4d88734e2242b6d49880daa32). Stock went from 20 to 19. |
-| 2 — text-to-video | 8,000 tokens | Yes | Listed. A later `buy` is allowed by the cap. |
-| 3 — premium video | 50,000 tokens | No | `buy` reverted with `OverCap`. The provider is not paid. |
-
-Both outcomes are on signet. The allowed action and the rejected action are the guarded-agent requirement.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
 | `web/` | Next.js client and HTTP 402 API. This is the Vercel project root. |
-| `web/app/page.tsx` | Prompt box, image/video switch, quote list, result |
-| `web/app/account/page.tsx` | Token balance, today's spend, both live caps, and the owner-only cap controls |
-| `web/app/account/account-client.tsx` | Browser wallet connect, owner signature, and cap update form |
-| `web/app/api/pay/route.ts` | Wallet: simulate `buy`, broadcast it on signet, wait for the receipt |
+| `web/app/page.tsx` | Agent picker, prompt box, image/video switch, quote list, result |
+| `web/app/account/page.tsx` | Per-agent balance, caps, today's spend |
+| `web/app/account/account-client.tsx` | Wallet connect, top-up, owner-only cap form |
+| `web/app/api/pay/route.ts` | Wallet: simulate `buy(agentId, productId)`, broadcast, wait for receipt |
 | `web/app/api/generate/route.ts` | 402 challenge, then accept the frame only after the chain receipt succeeds |
-| `web/lib/chain.ts` | Decode the Tachi transaction and read `buy` plus the receipt |
-| `web/app/api/cap/route.ts` | Owner-only cap change. Verifies the connected wallet signature before broadcasting `setCaps`. |
-| `web/lib/generate.ts` | Mock Seedance 2.5 (video) and still-image generator |
-| `contracts/ProductVault.sol` | On-chain treasury and spending cap |
-| `scripts/run.ts` | Compile, fund the vault, deploy, list offers, `buy`, and show the rejected call |
+| `web/app/api/topup/route.ts` | Owner-signed top-up: sats → tokens 1:1 |
+| `web/app/api/cap/route.ts` | Owner-signed `setAgentCaps` |
+| `web/lib/agents.ts` | Fixed Scout / Courier / Steward roster |
+| `web/lib/market.ts` | Multi-provider listings; cheapest-by-default |
+| `web/lib/generate.ts` | Random mock still / video from `public/mock/` |
+| `contracts/ProductVault.sol` | Multi-agent treasury, caps, topUp, buy |
+| `scripts/redeploy-caps.ts` | Compile, deploy, create agents, top up, list products |
 | `deployments/signet.json` | Vault, VTXO, and contract addresses from the signet run |
-
-The client sends the prompt. The Next.js API collects provider quotes and speaks 402. The provider then asks Tachi for the transaction and will not generate until the receipt shows `buy` succeeded.
 
 ## Run the signet flow
 
@@ -166,7 +173,7 @@ The deploy script reads a BIP-39 seed from `./seed` and talks to `https://rpc-si
 
 ```bash
 npm install
-npx tsx scripts/redeploy-caps.ts
+npm run deploy
 ```
 
-The redeploy script uses the existing vault and free VTXOs to deploy a fresh contract with both caps, list the three products, and credit 30,000 tokens to the owner account.
+The redeploy script uses the existing vault and free VTXOs to deploy a fresh multi-agent contract, create three agents, top them up, and list ten provider products.

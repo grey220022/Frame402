@@ -1,93 +1,114 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// Spending-capped shop. Balances are internal tokens, not native sats.
-/// buy() moves that token balance and enforces both per-buy and per-day limits.
+/// Multi-agent marketplace treasury.
+/// Each agent has its own token balance, per-buy cap, and daily cap.
+/// For the hackathon demo, topUp(sats) credits the same number of tokens.
 contract ProductVault {
     address public owner;
-    uint256 public maxPerBuy;
-    uint256 public maxPerDay;
-    uint256 public nextId = 1;
+    uint256 public nextProductId = 1;
+    uint256 public nextAgentId = 1;
 
     struct Product {
         uint256 price;
         uint256 stock;
     }
 
+    struct Agent {
+        bool exists;
+        uint256 balance;
+        uint256 maxPerBuy;
+        uint256 maxPerDay;
+        uint256 lastDay;
+        uint256 spentToday;
+    }
+
     mapping(uint256 => Product) public products;
-    mapping(address => uint256) public balanceOf;
-    mapping(address => uint256) public lastDay;
-    mapping(address => uint256) public spentToday;
+    mapping(uint256 => Agent) public agents;
 
     error OverCap();
     error OverDailyCap();
     error Poor();
     error Empty();
     error Forbidden();
+    error UnknownAgent();
 
-    constructor(uint256 perBuyCap, uint256 perDayCap) {
+    constructor() {
         owner = msg.sender;
-        maxPerBuy = perBuyCap;
-        maxPerDay = perDayCap;
-    }
-
-    function setCaps(uint256 perBuyCap, uint256 perDayCap) external {
-        if (msg.sender != owner) revert Forbidden();
-        maxPerBuy = perBuyCap;
-        maxPerDay = perDayCap;
-    }
-
-    function setMaxPerBuy(uint256 cap) external {
-        if (msg.sender != owner) revert Forbidden();
-        maxPerBuy = cap;
-    }
-
-    function setMaxPerDay(uint256 cap) external {
-        if (msg.sender != owner) revert Forbidden();
-        maxPerDay = cap;
     }
 
     function currentDay() public view returns (uint256) {
         return block.timestamp / 1 days;
     }
 
-    function remainingToday(address buyer) external view returns (uint256) {
-        uint256 spent = spentOnCurrentDay(buyer);
-        if (spent >= maxPerDay) return 0;
-        return maxPerDay - spent;
+    function createAgent(uint256 maxPerBuy, uint256 maxPerDay) external returns (uint256 id) {
+        if (msg.sender != owner) revert Forbidden();
+        if (maxPerBuy == 0 || maxPerDay == 0) revert Empty();
+        id = nextAgentId++;
+        agents[id] = Agent({
+            exists: true,
+            balance: 0,
+            maxPerBuy: maxPerBuy,
+            maxPerDay: maxPerDay,
+            lastDay: 0,
+            spentToday: 0
+        });
     }
 
-    function spentOnCurrentDay(address buyer) public view returns (uint256) {
-        return lastDay[buyer] == currentDay() ? spentToday[buyer] : 0;
+    function setAgentCaps(uint256 agentId, uint256 maxPerBuy, uint256 maxPerDay) external {
+        if (msg.sender != owner) revert Forbidden();
+        Agent storage a = agents[agentId];
+        if (!a.exists) revert UnknownAgent();
+        if (maxPerBuy == 0 || maxPerDay == 0) revert Empty();
+        a.maxPerBuy = maxPerBuy;
+        a.maxPerDay = maxPerDay;
+    }
+
+    /// Demo top-up: credit `sats` tokens for the same number of claimed sats.
+    function topUp(uint256 agentId, uint256 sats) external {
+        if (msg.sender != owner) revert Forbidden();
+        Agent storage a = agents[agentId];
+        if (!a.exists) revert UnknownAgent();
+        if (sats == 0) revert Empty();
+        a.balance += sats;
+    }
+
+    function spentOnCurrentDay(uint256 agentId) public view returns (uint256) {
+        Agent storage a = agents[agentId];
+        if (!a.exists) revert UnknownAgent();
+        return a.lastDay == currentDay() ? a.spentToday : 0;
+    }
+
+    function remainingToday(uint256 agentId) external view returns (uint256) {
+        Agent storage a = agents[agentId];
+        if (!a.exists) revert UnknownAgent();
+        uint256 spent = a.lastDay == currentDay() ? a.spentToday : 0;
+        if (spent >= a.maxPerDay) return 0;
+        return a.maxPerDay - spent;
     }
 
     function listProduct(uint256 price, uint256 stock) external returns (uint256 id) {
         if (msg.sender != owner) revert Forbidden();
         if (price == 0 || stock == 0) revert Empty();
-        id = nextId++;
+        id = nextProductId++;
         products[id] = Product(price, stock);
     }
 
-    function credit(address buyer, uint256 amount) external {
+    function buy(uint256 agentId, uint256 productId) external {
         if (msg.sender != owner) revert Forbidden();
-        if (amount == 0) revert Empty();
-        balanceOf[buyer] += amount;
-    }
-
-    function buy(uint256 id) external {
-        Product storage p = products[id];
+        Agent storage a = agents[agentId];
+        if (!a.exists) revert UnknownAgent();
+        Product storage p = products[productId];
         uint256 price = p.price;
         if (price == 0 || p.stock == 0) revert Empty();
-        if (price > maxPerBuy) revert OverCap();
+        if (price > a.maxPerBuy) revert OverCap();
         uint256 day = currentDay();
-        uint256 spent = lastDay[msg.sender] == day ? spentToday[msg.sender] : 0;
-        if (spent + price > maxPerDay) revert OverDailyCap();
-        uint256 bal = balanceOf[msg.sender];
-        if (bal < price) revert Poor();
-        lastDay[msg.sender] = day;
-        spentToday[msg.sender] = spent + price;
-        balanceOf[msg.sender] = bal - price;
-        balanceOf[owner] += price;
+        uint256 spent = a.lastDay == day ? a.spentToday : 0;
+        if (spent + price > a.maxPerDay) revert OverDailyCap();
+        if (a.balance < price) revert Poor();
+        a.lastDay = day;
+        a.spentToday = spent + price;
+        a.balance -= price;
         p.stock -= 1;
     }
 }

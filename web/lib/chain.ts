@@ -4,7 +4,7 @@ import path from "node:path";
 import { TachiClient } from "@tachibtc/tachi-sdk-ts";
 import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, type Hex } from "viem";
 import { serialize } from "./mutex";
-import { ACCOUNT_ADDRESS, CONTRACT_ADDRESS } from "./policy";
+import { CONTRACT_ADDRESS } from "./policy";
 import { VAULT_ABI } from "./vaultAbi";
 
 export const TACHI_RPC = "https://rpc-signet.tachibtc.com";
@@ -33,13 +33,14 @@ export function explainRevert(returnData?: string): string {
 
 export type SettledBuy = {
   txHash: string;
+  agentId: number;
   productId: number;
   priceTokens: number;
   explorer: string;
 };
 
-export type AccountSnapshot = {
-  address: string;
+export type AgentSnapshot = {
+  agentId: number;
   balanceTokens: number;
   capTokens: number;
   dailyCapTokens: number;
@@ -47,17 +48,22 @@ export type AccountSnapshot = {
   remainingTodayTokens: number;
 };
 
-export type CapSnapshot = {
-  capTokens: number;
-  dailyCapTokens: number;
-};
-
-/** Load the signed transaction from Tachi and accept it only if `buy(productId)` succeeded. */
-export function verifyBuy(txHash: string, productId: number, quoteTokens: number): Promise<SettledBuy> {
-  return serialize(() => verifyBuyLocked(txHash, productId, quoteTokens));
+/** Load the signed transaction from Tachi and accept it only if buy(agentId, productId) succeeded. */
+export function verifyBuy(
+  txHash: string,
+  agentId: number,
+  productId: number,
+  quoteTokens: number,
+): Promise<SettledBuy> {
+  return serialize(() => verifyBuyLocked(txHash, agentId, productId, quoteTokens));
 }
 
-async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: number): Promise<SettledBuy> {
+async function verifyBuyLocked(
+  txHash: string,
+  agentId: number,
+  productId: number,
+  quoteTokens: number,
+): Promise<SettledBuy> {
   const spent = loadSpent();
   if (spent.has(txHash)) {
     throw new PaymentError("This transaction already paid for a generation.", 409);
@@ -80,16 +86,21 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: n
     throw new PaymentError("Transaction is not a call to the Frame402 contract.", 402);
   }
 
-  let bought: bigint;
+  let boughtAgent: bigint;
+  let boughtProduct: bigint;
   try {
     const decoded = decodeFunctionData({ abi: VAULT_ABI, data: parsed.data });
     if (decoded.functionName !== "buy") throw new Error("not buy");
-    bought = decoded.args[0];
+    boughtAgent = decoded.args[0];
+    boughtProduct = decoded.args[1];
   } catch {
     throw new PaymentError("Transaction is not a buy() call.", 402);
   }
-  if (bought !== BigInt(productId)) {
-    throw new PaymentError(`Transaction bought product ${bought}, not ${productId}.`, 402);
+  if (boughtAgent !== BigInt(agentId)) {
+    throw new PaymentError(`Transaction spent agent ${boughtAgent}, not ${agentId}.`, 402);
+  }
+  if (boughtProduct !== BigInt(productId)) {
+    throw new PaymentError(`Transaction bought product ${boughtProduct}, not ${productId}.`, 402);
   }
 
   let receipt;
@@ -102,8 +113,8 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: n
   if (receipt.status !== 1) {
     const reason = explainRevert(receipt.return_data);
     throw new PaymentError(
-      reason === "OverCap"
-        ? "Receipt status 0: the contract reverted with OverCap."
+      reason === "OverCap" || reason === "OverDailyCap"
+        ? `Receipt status 0: the contract reverted with ${reason}.`
         : `Receipt status 0: the contract reverted with ${reason}.`,
       403,
     );
@@ -119,37 +130,49 @@ async function verifyBuyLocked(txHash: string, productId: number, quoteTokens: n
 
   return {
     txHash,
+    agentId,
     productId,
     priceTokens,
     explorer: `https://signet.tachibtcscan.com/tx/${txHash}`,
   };
 }
 
-export async function readAccount(): Promise<AccountSnapshot> {
-  const [balanceTokens, spentTodayTokens, remainingTodayTokens, caps] = await Promise.all([
-    readUint("balanceOf", [ACCOUNT_ADDRESS]),
-    readUint("spentOnCurrentDay", [ACCOUNT_ADDRESS]),
-    readUint("remainingToday", [ACCOUNT_ADDRESS]),
-    readCaps(),
+export async function readAgent(agentId: number): Promise<AgentSnapshot> {
+  const data = encodeFunctionData({
+    abi: VAULT_ABI,
+    functionName: "agents",
+    args: [BigInt(agentId)],
+  });
+  const call = await tachi.evmCall({ to: CONTRACT_ADDRESS, data });
+  if (call.status !== 1 || !call.return_data) {
+    throw new PaymentError("Could not read the agent from the contract.", 502);
+  }
+  const decoded = decodeFunctionResult({
+    abi: VAULT_ABI,
+    functionName: "agents",
+    data: call.return_data as Hex,
+  }) as readonly [boolean, bigint, bigint, bigint, bigint, bigint];
+  const [exists, balance, maxPerBuy, maxPerDay] = decoded;
+  if (!exists) throw new PaymentError(`Agent ${agentId} is not on the contract.`, 404);
+
+  const [spentTodayTokens, remainingTodayTokens] = await Promise.all([
+    readUint("spentOnCurrentDay", [BigInt(agentId)]),
+    readUint("remainingToday", [BigInt(agentId)]),
   ]);
+
   return {
-    address: ACCOUNT_ADDRESS,
-    balanceTokens,
-    capTokens: caps.capTokens,
-    dailyCapTokens: caps.dailyCapTokens,
+    agentId,
+    balanceTokens: Number(balance),
+    capTokens: Number(maxPerBuy),
+    dailyCapTokens: Number(maxPerDay),
     spentTodayTokens,
     remainingTodayTokens,
   };
 }
 
-export async function readCaps(): Promise<CapSnapshot> {
-  const [capTokens, dailyCapTokens] = await Promise.all([readUint("maxPerBuy"), readUint("maxPerDay")]);
-  return { capTokens, dailyCapTokens };
-}
-
 async function readUint(
-  functionName: "balanceOf" | "maxPerBuy" | "maxPerDay" | "spentToday" | "spentOnCurrentDay" | "remainingToday",
-  args: readonly [`0x${string}`] | readonly [] = [],
+  functionName: "spentOnCurrentDay" | "remainingToday",
+  args: readonly [bigint],
 ): Promise<number> {
   const data = encodeFunctionData({
     abi: VAULT_ABI,
@@ -165,8 +188,7 @@ async function readUint(
     functionName,
     data: call.return_data as Hex,
   });
-  const value = Array.isArray(decoded) ? decoded[0] : decoded;
-  return Number(value);
+  return Number(decoded);
 }
 
 async function productPrice(productId: number): Promise<number> {
@@ -183,7 +205,7 @@ async function productPrice(productId: number): Promise<number> {
     abi: VAULT_ABI,
     functionName: "products",
     data: call.return_data as Hex,
-  });
+  }) as readonly [bigint, bigint];
   return Number(price);
 }
 

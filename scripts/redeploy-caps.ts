@@ -6,17 +6,32 @@ import { Keystore, getWalletNetwork } from "@tachibtc/taurus-wallet-aggregator";
 import { TachiClient, buildCallTx, buildDeployTx, evmAddressFromPubKey, evmTxHash, maxGasFeeSats, signEVMTx } from "@tachibtc/tachi-sdk-ts";
 
 const RPC = "https://rpc-signet.tachibtc.com";
-const MAX_PER_BUY = 10_000n;
-const MAX_PER_DAY = 120_000n;
-const STARTING_BALANCE = 30_000n;
 const STATE_PATH = new URL("../deployments/signet.json", import.meta.url);
 const source = readFileSync(new URL("../contracts/ProductVault.sol", import.meta.url), "utf8");
+
+const AGENTS = [
+  { name: "Scout", maxPerBuy: 5_000n, maxPerDay: 20_000n, topUp: 15_000n },
+  { name: "Courier", maxPerBuy: 9_000n, maxPerDay: 120_000n, topUp: 30_000n },
+  { name: "Steward", maxPerBuy: 3_000n, maxPerDay: 15_000n, topUp: 8_000n },
+] as const;
+
+const PRODUCTS = [
+  { price: 1_500n, stock: 50n }, // Ember Still
+  { price: 2_000n, stock: 50n }, // Lumen Still
+  { price: 3_500n, stock: 40n }, // Atelier Print
+  { price: 5_000n, stock: 40n }, // Papergrain
+  { price: 7_000n, stock: 30n }, // Inkfield
+  { price: 40_000n, stock: 10n }, // Platinum Still
+  { price: 6_500n, stock: 30n }, // Clipforge
+  { price: 8_000n, stock: 30n }, // Seedance 2.5
+  { price: 12_000n, stock: 20n }, // Framecut
+  { price: 50_000n, stock: 10n }, // Seedance 2.5 Ultra
+] as const;
 
 type State = {
   contract?: string;
   capDeployTx?: string;
-  capPerBuy?: number;
-  capPerDay?: number;
+  agents?: Array<{ id: number; name: string; maxPerBuy: number; maxPerDay: number; topUp: number }>;
 };
 
 function compile() {
@@ -44,6 +59,7 @@ function compile() {
 
 async function main() {
   const { abi, bytecode } = compile();
+  console.log("compiled ProductVault", bytecode.length, "hex chars");
   const mnemonic = readFileSync(new URL("../seed", import.meta.url), "utf8").trim();
   const signet = getWalletNetwork("signet");
   const keystore = Keystore.fromMnemonic(mnemonic, "", signet, "p2wpkh", 0);
@@ -73,27 +89,18 @@ async function main() {
     const { ids, total } = await spendable();
     const maxFee = maxGasFeeSats({ gasLimit, gasPrice: 1n });
     if (total <= maxFee) throw new Error(`need more than ${maxFee} sats for gas, have ${total}`);
+    const common = {
+      inputs: ids,
+      outputs: [{ owner: pub, amount: total - maxFee }],
+      pubKey: pub,
+      nonce: await client.getEvmNonce(pub),
+      gasLimit,
+      gasPrice: 1n,
+    };
     const tx = await signEVMTx(
       "initCode" in build
-        ? buildDeployTx({
-            inputs: ids,
-            outputs: [{ owner: pub, amount: total - maxFee }],
-            pubKey: pub,
-            nonce: await client.getEvmNonce(pub),
-            gasLimit,
-            gasPrice: 1n,
-            initCode: build.initCode,
-          })
-        : buildCallTx({
-            inputs: ids,
-            outputs: [{ owner: pub, amount: total - maxFee }],
-            pubKey: pub,
-            nonce: await client.getEvmNonce(pub),
-            gasLimit,
-            gasPrice: 1n,
-            to: build.to,
-            data: build.data,
-          }),
+        ? buildDeployTx({ ...common, initCode: build.initCode })
+        : buildCallTx({ ...common, to: build.to, data: build.data }),
       signer,
     );
     const sent = await client.sendEvmTx(tx);
@@ -112,52 +119,77 @@ async function main() {
       }
     }
     if (!receipt || receipt.status !== 1) throw new Error(receipt?.error ?? "missing receipt");
+    console.log(`https://signet.tachibtcscan.com/tx/${hash}`);
     return { hash, receipt };
   }
 
-  const initCode = encodeDeployData({
-    abi,
-    bytecode,
-    args: [MAX_PER_BUY, MAX_PER_DAY],
-  });
-
+  const initCode = encodeDeployData({ abi, bytecode, args: [] });
   const deployed = await sendEvm({ initCode });
   const contract = deployed.receipt.contract_address!;
-  const me = evmAddressFromPubKey(pub);
   const abiTyped = abi as readonly unknown[];
-
   const call = (functionName: string, args: readonly unknown[] = []) =>
     sendEvm({
       to: contract,
       data: encodeFunctionData({ abi: abiTyped, functionName, args }),
     });
 
-  await call("listProduct", [2_000n, 20n]);
-  await call("listProduct", [8_000n, 10n]);
-  await call("listProduct", [50_000n, 5n]);
-  await call("credit", [me, STARTING_BALANCE]);
+  const createdAgents: State["agents"] = [];
+  for (const agent of AGENTS) {
+    await call("createAgent", [agent.maxPerBuy, agent.maxPerDay]);
+    const id = createdAgents.length + 1;
+    await call("topUp", [BigInt(id), agent.topUp]);
+    createdAgents.push({
+      id,
+      name: agent.name,
+      maxPerBuy: Number(agent.maxPerBuy),
+      maxPerDay: Number(agent.maxPerDay),
+      topUp: Number(agent.topUp),
+    });
+    console.log("agent", id, agent.name);
+  }
+
+  for (const product of PRODUCTS) {
+    await call("listProduct", [product.price, product.stock]);
+  }
 
   const balance = await client.evmCall({
     to: contract,
-    data: encodeFunctionData({ abi: abiTyped, functionName: "balanceOf", args: [me] }),
+    data: encodeFunctionData({ abi: abiTyped, functionName: "agents", args: [1n] }),
   });
-  const remaining = decodeFunctionResult({
-    abi: abiTyped,
-    functionName: "balanceOf",
-    data: balance.return_data as Hex,
-  });
+  console.log("agent1 raw", balance.return_data);
 
   const state = JSON.parse(readFileSync(STATE_PATH, "utf8")) as State;
   state.contract = contract;
   state.capDeployTx = deployed.hash;
-  state.capPerBuy = Number(MAX_PER_BUY);
-  state.capPerDay = Number(MAX_PER_DAY);
+  state.agents = createdAgents;
   writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
 
   console.log("contract", contract);
   console.log("deploy", deployed.hash);
-  console.log("owner", me);
-  console.log("balance", remaining.toString());
+  console.log("owner", evmAddressFromPubKey(pub));
+  console.log(
+    "remaining agent1",
+    decodeFunctionResult({
+      abi: [
+        {
+          type: "function",
+          name: "agents",
+          stateMutability: "view",
+          inputs: [{ name: "id", type: "uint256" }],
+          outputs: [
+            { name: "exists", type: "bool" },
+            { name: "balance", type: "uint256" },
+            { name: "maxPerBuy", type: "uint256" },
+            { name: "maxPerDay", type: "uint256" },
+            { name: "lastDay", type: "uint256" },
+            { name: "spentToday", type: "uint256" },
+          ],
+        },
+      ],
+      functionName: "agents",
+      data: balance.return_data as Hex,
+    }),
+  );
 }
 
 main().catch((err) => {
