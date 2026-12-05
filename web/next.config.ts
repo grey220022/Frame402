@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
+  transpilePackages: ["@tachibtc/taurus-wallet-aggregator", "sats-connect"],
   serverExternalPackages: [
     "@noble/curves",
     "@tachibtc/tachi-sdk-ts",

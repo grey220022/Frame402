@@ -1,5 +1,5 @@
-import { recoverMessageAddress } from "viem";
 import { agentById } from "@/lib/agents";
+import { verifySignetMessage } from "@/lib/bip322";
 import { topUpMessage } from "@/lib/capMessage";
 import { PaymentError } from "@/lib/chain";
 import { broadcastTopUp } from "@/lib/wallet";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Demo top-up: any signed wallet can claim N sats → N tokens onto an agent.
+ * Demo top-up: any Bitcoin wallet that signs (BIP-322) can claim N sats → N tokens.
  * Cap updates stay owner-only. Seed still broadcasts topUp on-chain.
  */
 export async function POST(request: Request) {
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 
   const agentId = typeof body?.agentId === "number" ? body.agentId : Number(body?.agentId);
   const sats = typeof body?.sats === "number" ? body.sats : Number(body?.sats);
-  const address = typeof body?.address === "string" ? body.address : "";
+  const address = typeof body?.address === "string" ? body.address.trim() : "";
   const signature = typeof body?.signature === "string" ? body.signature : "";
   const issuedAt = typeof body?.issuedAt === "string" ? body.issuedAt : "";
 
@@ -33,7 +33,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "BadRequest", message: "Top-up must be a positive whole number of sats." }, { status: 400 });
   }
   if (!address || !signature || !issuedAt) {
-    return Response.json({ error: "BadRequest", message: "Connect and sign with a wallet first." }, { status: 400 });
+    return Response.json({ error: "BadRequest", message: "Connect and sign with a Bitcoin wallet first." }, { status: 400 });
+  }
+  if (!/^tb1[a-z0-9]+$/i.test(address)) {
+    return Response.json({ error: "BadRequest", message: "Expected a Signet Bitcoin address (tb1…)." }, { status: 400 });
   }
 
   const signedAt = Date.parse(issuedAt);
@@ -42,9 +45,9 @@ export async function POST(request: Request) {
   }
 
   const message = topUpMessage(agentId, sats, issuedAt);
-  const recovered = await recoverMessageAddress({ message, signature: signature as `0x${string}` }).catch(() => null);
-  if (!recovered || recovered.toLowerCase() !== address.toLowerCase()) {
-    return Response.json({ error: "Forbidden", message: "Wallet signature does not match the connected address." }, { status: 403 });
+  const ok = verifySignetMessage(address, message, signature);
+  if (!ok) {
+    return Response.json({ error: "Forbidden", message: "BIP-322 signature did not verify for that address." }, { status: 403 });
   }
 
   try {

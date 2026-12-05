@@ -26,7 +26,7 @@ Open [http://localhost:3000](http://localhost:3000). The page and the API are th
 2. Enter a prompt and press generate. The agent picks the cheapest provider quote and receives `402 Payment Required`. Image providers start at 1,500 tokens (provider1). Video providers start at 6,500 tokens (provider7). Both wait for a signet receipt.
 3. Press a premium listing that sits over that agent's per-buy cap. The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast.
 4. Open **Agents** at [http://localhost:3000/agents](http://localhost:3000/agents). Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
-5. On **Agents**, connect any wallet and top up (sats → tokens 1:1). Cap rewrites still need the owner wallet; any other address is rejected there.
+5. On **Agents**, connect a **Signet Bitcoin wallet via Xverse** (Tachi / Taurus path — not MetaMask). Any signed wallet can top up (sats → tokens 1:1). Cap rewrites still need the owner Bitcoin address; any other address is rejected there.
 
 Stop the dev server with Ctrl+C.
 

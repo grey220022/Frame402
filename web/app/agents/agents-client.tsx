@@ -2,17 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { custom, createWalletClient } from "viem";
-import { ACCOUNT_ADDRESS } from "@/lib/policy";
+import {
+  connectXverse,
+  getWalletNetwork,
+  isXverseInstalled,
+  signMessageXverse,
+  type XverseConnection,
+} from "@tachibtc/taurus-wallet-aggregator/browser";
+import { OWNER_BITCOIN_ADDRESS } from "@/lib/policy";
 import { capUpdateMessage, topUpMessage } from "@/lib/capMessage";
-
-declare global {
-  interface Window {
-    ethereum?: {
-      request(args: { method: string; params?: unknown[] | object }): Promise<unknown>;
-    };
-  }
-}
 
 type Props = {
   agentId: number;
@@ -21,17 +19,25 @@ type Props = {
   dailyCapTokens: number;
 };
 
+const SIGNET = getWalletNetwork("signet");
+
+/**
+ * Agents controls use the Taurus browser path (Xverse on Signet + BIP-322),
+ * not MetaMask / Phantom ethereum providers.
+ */
 export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyCapTokens: initialDaily }: Props) {
   const router = useRouter();
-  const [connectedAddress, setConnectedAddress] = useState<string | null>(null);
+  const [connection, setConnection] = useState<XverseConnection | null>(null);
   const [capTokens, setCapTokens] = useState(String(initialCap));
   const [dailyCapTokens, setDailyCapTokens] = useState(String(initialDaily));
   const [topUpSats, setTopUpSats] = useState("5000");
-  const [busy, setBusy] = useState<"cap" | "topup" | null>(null);
+  const [busy, setBusy] = useState<"cap" | "topup" | "connect" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+
+  const connectedAddress = connection?.paymentAddress ?? null;
   const isOwner = useMemo(
-    () => connectedAddress?.toLowerCase() === ACCOUNT_ADDRESS.toLowerCase(),
+    () => connectedAddress?.toLowerCase() === OWNER_BITCOIN_ADDRESS.toLowerCase(),
     [connectedAddress],
   );
 
@@ -42,30 +48,29 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
     setTxHash(null);
   }, [agentId, initialCap, initialDaily]);
 
-  async function connectWallet() {
-    if (!window.ethereum) {
-      setNote("No browser wallet found. Install one if you want to try changing the caps or topping up.");
-      return;
-    }
-    const accounts = (await window.ethereum.request({ method: "eth_requestAccounts" })) as string[];
-    setConnectedAddress(accounts[0] ?? null);
+  async function connectWallet(): Promise<XverseConnection | null> {
+    setBusy("connect");
     setNote(null);
+    try {
+      if (!isXverseInstalled()) {
+        setNote("Install the Xverse extension (Tachi / Taurus Signet Bitcoin wallet), then connect again.");
+        return null;
+      }
+      const next = await connectXverse(SIGNET);
+      setConnection(next);
+      setNote(null);
+      return next;
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Could not connect the Bitcoin wallet.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
   }
 
-  async function ensureWallet() {
-    if (!window.ethereum) {
-      setNote("No browser wallet found.");
-      return null;
-    }
-    const wallet = createWalletClient({ transport: custom(window.ethereum) });
-    const accounts = (await wallet.getAddresses()) as readonly `0x${string}`[];
-    const address = accounts[0];
-    if (!address) {
-      setNote("Connect a wallet first.");
-      return null;
-    }
-    setConnectedAddress(address);
-    return { wallet, address };
+  async function ensureConnected(): Promise<XverseConnection | null> {
+    if (connection) return connection;
+    return connectWallet();
   }
 
   async function updateCaps() {
@@ -84,11 +89,11 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
     setNote(null);
     setTxHash(null);
     try {
-      const session = await ensureWallet();
+      const session = await ensureConnected();
       if (!session) return;
       const issuedAt = new Date().toISOString();
       const message = capUpdateMessage(agentId, perBuy, perDay, issuedAt);
-      const signature = await session.wallet.signMessage({ account: session.address, message });
+      const signed = await signMessageXverse(message, session.paymentAddress, SIGNET);
       const response = await fetch("/api/cap", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -96,8 +101,8 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
           agentId,
           capTokens: perBuy,
           dailyCapTokens: perDay,
-          address: session.address,
-          signature,
+          address: session.paymentAddress,
+          signature: signed.signature,
           issuedAt,
         }),
       });
@@ -123,19 +128,19 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
     setNote(null);
     setTxHash(null);
     try {
-      const session = await ensureWallet();
+      const session = await ensureConnected();
       if (!session) return;
       const issuedAt = new Date().toISOString();
       const message = topUpMessage(agentId, sats, issuedAt);
-      const signature = await session.wallet.signMessage({ account: session.address, message });
+      const signed = await signMessageXverse(message, session.paymentAddress, SIGNET);
       const response = await fetch("/api/topup", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           agentId,
           sats,
-          address: session.address,
-          signature,
+          address: session.paymentAddress,
+          signature: signed.signature,
           issuedAt,
         }),
       });
@@ -162,18 +167,23 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
           <div>
             <p className="text-sm text-[#b7aa9a]">Top up {agentName}</p>
             <p className="mt-1 text-sm text-[#d9d0c3]">
-              Demo rate: claim N sats, mint N tokens onto this agent. Any connected wallet can top up; only the owner can
-              change caps.
+              Demo rate: claim N sats, mint N tokens. Connect a Signet Bitcoin wallet (Xverse / Taurus) — not MetaMask.
+              Any signed wallet can top up; only the owner can change caps.
             </p>
           </div>
           <button
             type="button"
+            disabled={busy !== null}
             onClick={() => void connectWallet()}
-            className="rounded-full border border-white/20 px-4 py-2 text-sm"
+            className="rounded-full border border-white/20 px-4 py-2 text-sm disabled:opacity-50"
           >
-            {connectedAddress ? "Wallet connected" : "Connect wallet"}
+            {busy === "connect" ? "Connecting…" : connectedAddress ? "Wallet connected" : "Connect Taurus wallet"}
           </button>
         </div>
+
+        <p className="mt-4 break-all font-mono text-[11px] text-[#8d8274]">
+          Connected: {connectedAddress ?? "not connected"}
+        </p>
 
         <label className="mt-5 block">
           <span className="text-sm text-[#b7aa9a]">Sats to claim</span>
@@ -197,16 +207,13 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
       <section className="rounded-[28px] border border-white/10 px-5 py-5">
         <p className="text-sm text-[#b7aa9a]">Owner-only rewrite</p>
         <p className="mt-1 text-sm text-[#d9d0c3]">
-          Connect a wallet and try to raise {agentName}&apos;s ceilings. Only the owner can land the update.
+          Sign with the owner Bitcoin wallet to raise {agentName}&apos;s ceilings. Other Signet wallets are rejected.
         </p>
 
-        <p className="mt-4 break-all font-mono text-[11px] text-[#8d8274]">
-          Connected: {connectedAddress ?? "not connected"}
-        </p>
         <p className={`mt-2 text-sm ${isOwner ? "text-[#d7ffe4]" : "text-[#d9d0c3]"}`}>
           {isOwner
-            ? "Owner matched. A signed update can go through."
-            : "Any other wallet can try. The contract will refuse it."}
+            ? "Owner Bitcoin address matched. A signed update can go through."
+            : "Any other Bitcoin wallet can try. Cap updates stay owner-only."}
         </p>
 
         <div className="mt-5 grid gap-3 md:grid-cols-2">
