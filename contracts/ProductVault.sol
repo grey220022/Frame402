@@ -64,9 +64,9 @@ contract ProductVault {
         a.maxPerDay = maxPerDay;
     }
 
-    /// Demo top-up: credit `sats` tokens for the same number of claimed sats.
+    /// Demo top-up: anyone may credit `sats` tokens (1 claimed sat → 1 token).
+    /// Cap changes stay owner-only via setAgentCaps.
     function topUp(uint256 agentId, uint256 sats) external {
-        if (msg.sender != owner) revert Forbidden();
         Agent storage a = agents[agentId];
         if (!a.exists) revert UnknownAgent();
         if (sats == 0) revert Empty();

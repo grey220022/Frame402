@@ -2,15 +2,14 @@ import { recoverMessageAddress } from "viem";
 import { agentById } from "@/lib/agents";
 import { topUpMessage } from "@/lib/capMessage";
 import { PaymentError } from "@/lib/chain";
-import { ACCOUNT_ADDRESS } from "@/lib/policy";
 import { broadcastTopUp } from "@/lib/wallet";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Demo top-up: claim N sats and mint N tokens onto an agent.
- * Browser wallet proves identity; seed broadcasts topUp.
+ * Demo top-up: any signed wallet can claim N sats → N tokens onto an agent.
+ * Cap updates stay owner-only. Seed still broadcasts topUp on-chain.
  */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
@@ -47,15 +46,6 @@ export async function POST(request: Request) {
   if (!recovered || recovered.toLowerCase() !== address.toLowerCase()) {
     return Response.json({ error: "Forbidden", message: "Wallet signature does not match the connected address." }, { status: 403 });
   }
-  if (address.toLowerCase() !== ACCOUNT_ADDRESS.toLowerCase()) {
-    return Response.json(
-      {
-        error: "Forbidden",
-        message: "Only the contract owner can top up an agent in this demo.",
-      },
-      { status: 403 },
-    );
-  }
 
   try {
     const sent = await broadcastTopUp(agentId, sats);
@@ -64,6 +54,7 @@ export async function POST(request: Request) {
       agentId,
       sats,
       tokens: sats,
+      fundedBy: address,
       txHash: sent.txHash,
       explorer: `https://signet.tachibtcscan.com/tx/${sent.txHash}`,
     });

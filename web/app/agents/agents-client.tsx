@@ -162,7 +162,8 @@ export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyC
           <div>
             <p className="text-sm text-[#b7aa9a]">Top up {agentName}</p>
             <p className="mt-1 text-sm text-[#d9d0c3]">
-              Demo rate: claim N sats, mint N tokens onto this agent. Owner wallet only.
+              Demo rate: claim N sats, mint N tokens onto this agent. Any connected wallet can top up; only the owner can
+              change caps.
             </p>
           </div>
           <button
