@@ -13,21 +13,21 @@
   "agents": [
     {
       "id": 1,
-      "name": "Scout",
+      "name": "agent1",
       "maxPerBuy": 5000,
       "maxPerDay": 20000,
       "topUp": 15000
     },
     {
       "id": 2,
-      "name": "Courier",
+      "name": "agent2",
       "maxPerBuy": 9000,
       "maxPerDay": 120000,
       "topUp": 30000
     },
     {
       "id": 3,
-      "name": "Steward",
+      "name": "agent3",
       "maxPerBuy": 3000,
       "maxPerDay": 15000,
       "topUp": 8000

@@ -47,7 +47,7 @@ export function mockStill(listing: Listing, prompt: string): Generated {
 
 /** Video mock: a short slideshow of local mock photos. */
 export function mockVideo(listing: Listing, prompt: string): Generated {
-  const total = listing.id.endsWith("ultra") ? 6 : 4;
+  const total = listing.productId === 10 ? 6 : 4;
   const frames = Array.from({ length: total }, (_, index) => pickFrame(`${prompt}:${listing.id}:${Date.now()}`, index + 1));
   return {
     modality: "video",

@@ -38,9 +38,10 @@ type Step = { tone: "info" | "ok" | "stop"; text: string; href?: string };
 type Settlement = {
   txHash: string;
   explorer: string;
-  phase: "broadcast" | "confirmed";
+  phase: "broadcast" | "confirmed" | "reverted";
   priceTokens?: number;
   agentId?: number;
+  reason?: string;
 };
 
 type AgentLive = {
@@ -61,6 +62,7 @@ function encodeTx(txHash: string) {
 export default function HomePage() {
   const [modality, setModality] = useState<Modality>("image");
   const [agentId, setAgentId] = useState(AGENTS[1]?.id ?? 1);
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("A red paper boat crossing a night market, rain on the lanterns");
   const [listings, setListings] = useState<QuoteRow[]>([]);
   const [agentLive, setAgentLive] = useState<AgentLive | null>(null);
@@ -72,6 +74,10 @@ export default function HomePage() {
 
   const selectedAgent = useMemo(() => AGENTS.find((agent) => agent.id === agentId) as AgentProfile, [agentId]);
   const capTokens = agentLive?.capTokens ?? MAX_PER_BUY_TOKENS;
+  const visible = useMemo(
+    () => listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens),
+    [listings, modality],
+  );
 
   useEffect(() => {
     void fetch("/api/marketplace")
@@ -109,16 +115,18 @@ export default function HomePage() {
     return () => window.clearInterval(timer);
   }, [media]);
 
-  async function run(listingId?: string) {
+  async function run() {
+    const listingId = selectedListingId ?? undefined;
     setBusy(true);
     setMedia(null);
     setFrame(0);
+    setSettlement(null);
     const next: Step[] = [
       {
         tone: "info",
         text: listingId
-          ? `${selectedAgent.name} will try that listing, not the cheapest one.`
-          : `${selectedAgent.name} is comparing ${modality === "image" ? "text-to-image" : "text-to-video"} quotes.`,
+          ? `${selectedAgent.name} will buy the selected provider.`
+          : `${selectedAgent.name} will pick the cheapest ${modality === "image" ? "text-to-image" : "text-to-video"} provider.`,
       },
     ];
     setSteps(next);
@@ -143,7 +151,9 @@ export default function HomePage() {
       ...next,
       {
         tone: "info",
-        text: `Cheapest is ${cheapest.name} at ${cheapest.priceTokens.toLocaleString()} tokens. Selected ${offer.provider} at ${price.toLocaleString()} tokens.`,
+        text: listingId
+          ? `Selected ${offer.provider} at ${price.toLocaleString()} tokens (cheapest would be ${cheapest.name} at ${cheapest.priceTokens.toLocaleString()}).`
+          : `Cheapest is ${cheapest.name} at ${cheapest.priceTokens.toLocaleString()} tokens. Paying that quote.`,
       },
       {
         tone: "info",
@@ -162,7 +172,40 @@ export default function HomePage() {
       error?: string;
       explorer?: string;
     };
-    if (!payResponse.ok || !payBody.txHash) {
+
+    if (payBody.txHash) {
+      const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
+      if (!payResponse.ok) {
+        setSettlement({
+          txHash: payBody.txHash,
+          explorer,
+          phase: "reverted",
+          agentId,
+          priceTokens: price,
+          reason: payBody.error ?? "reverted",
+        });
+        setSteps((current) => [
+          ...current,
+          {
+            tone: "stop",
+            text: payBody.message ?? `On-chain revert (${payBody.error ?? "failed"}). Funds untouched.`,
+            href: explorer,
+          },
+        ]);
+        setBusy(false);
+        return;
+      }
+
+      setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast", agentId });
+      setSteps((current) => [
+        ...current,
+        {
+          tone: "info",
+          text: `Broadcast ${payBody.txHash}. The provider is reading that transaction from the chain.`,
+          href: explorer,
+        },
+      ]);
+    } else {
       setSteps((current) => [
         ...current,
         { tone: "stop", text: payBody.message ?? payBody.error ?? "The wallet did not broadcast buy()." },
@@ -172,17 +215,6 @@ export default function HomePage() {
     }
 
     const explorer = payBody.explorer ?? `https://signet.tachibtcscan.com/tx/${payBody.txHash}`;
-    setSettlement({ txHash: payBody.txHash, explorer, phase: "broadcast", agentId });
-
-    setSteps((current) => [
-      ...current,
-      {
-        tone: "info",
-        text: `Broadcast ${payBody.txHash}. The provider is reading that transaction from the chain.`,
-        href: payBody.explorer,
-      },
-    ]);
-
     const paid = await fetch("/api/generate", {
       method: "POST",
       headers: {
@@ -203,6 +235,14 @@ export default function HomePage() {
     };
 
     if (paid.status === 403 || result.error === "OverCap" || result.error === "Poor") {
+      setSettlement({
+        txHash: result.txHash ?? payBody.txHash,
+        explorer: result.explorer ?? explorer,
+        phase: "reverted",
+        agentId,
+        priceTokens: price,
+        reason: result.error,
+      });
       setSteps((current) => [
         ...current,
         {
@@ -210,6 +250,7 @@ export default function HomePage() {
           text:
             result.message ??
             `Rejected. ${price.toLocaleString()} tokens is over ${selectedAgent.name}'s ${capTokens.toLocaleString()} token cap.`,
+          href: result.explorer ?? explorer,
         },
       ]);
       setBusy(false);
@@ -217,7 +258,14 @@ export default function HomePage() {
     }
 
     if (!paid.ok || !result.media) {
-      setSteps((current) => [...current, { tone: "stop", text: result.message ?? result.error ?? "Payment failed." }]);
+      setSteps((current) => [
+        ...current,
+        {
+          tone: "stop",
+          text: result.message ?? result.error ?? "Payment failed.",
+          href: result.explorer ?? explorer,
+        },
+      ]);
       setBusy(false);
       return;
     }
@@ -247,22 +295,19 @@ export default function HomePage() {
     setBusy(false);
   }
 
-  const visible = listings.filter((listing) => listing.modality === modality).sort((a, b) => a.priceTokens - b.priceTokens);
-  const premium = visible.find((listing) => listing.priceTokens > capTokens);
-
   return (
     <main className="mx-auto grid max-w-6xl gap-8 px-5 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:px-8">
       <section>
         <div className="flex items-center justify-between gap-4">
           <p className="font-mono text-xs tracking-[0.22em] text-[#e8a84a]">FRAME402 · TACHI SIGNET</p>
-          <Link href="/account" className="text-sm underline">
-            Account
+          <Link href="/agents" className="text-sm underline">
+            Agents
           </Link>
         </div>
         <h1 className="mt-3 font-serif text-5xl leading-none">Buy a frame. Keep the cap.</h1>
         <p className="mt-4 max-w-xl text-[#d9d0c3]">
-          Pick an agent, then text to image or text to video. The agent picks the cheapest provider, broadcasts buy() on
-          Tachi signet, and the server returns a mock frame only after that receipt succeeds.
+          Pick an agent, then text to image or text to video. Leave providers unselected to buy the cheapest quote, or
+          tap one to pin it. buy() always broadcasts on Tachi signet — even when the cap reverts.
         </p>
 
         <p className="mt-8 text-sm text-[#b7aa9a]">Paying agent</p>
@@ -307,6 +352,7 @@ export default function HomePage() {
               aria-selected={modality === value}
               onClick={() => {
                 setModality(value);
+                setSelectedListingId(null);
                 setMedia(null);
                 setSteps([]);
               }}
@@ -339,35 +385,47 @@ export default function HomePage() {
           >
             {busy ? "Working…" : modality === "image" ? "Generate image" : "Generate video"}
           </button>
-          {premium ? (
+          {selectedListingId ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(premium.id)}
+              onClick={() => setSelectedListingId(null)}
               className="rounded-full border border-white/20 px-5 py-2 text-sm"
             >
-              Try {premium.name} ({premium.priceTokens.toLocaleString()} tokens)
+              Clear provider (use cheapest)
             </button>
           ) : null}
         </div>
 
-        <ul className="mt-8 space-y-2">
+        <ul className="mt-8 space-y-2" role="listbox" aria-label="Providers">
           {visible.map((listing) => {
             const over = listing.priceTokens > capTokens;
             const cheapest = visible[0]?.id === listing.id;
+            const selected = selectedListingId === listing.id;
             return (
-              <li key={listing.id} className="flex items-center justify-between rounded-2xl border border-white/10 px-4 py-3">
-                <div>
-                  <div className="text-sm">
-                    {listing.name}
-                    {cheapest ? <span className="ml-2 text-[#e8a84a]">cheapest</span> : null}
+              <li key={listing.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => setSelectedListingId((current) => (current === listing.id ? null : listing.id))}
+                  className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left ${
+                    selected ? "border-[#e8a84a] bg-[#e8a84a]/10" : "border-white/10"
+                  }`}
+                >
+                  <div>
+                    <div className="text-sm">
+                      {listing.name}
+                      {cheapest ? <span className="ml-2 text-[#e8a84a]">cheapest</span> : null}
+                      {selected ? <span className="ml-2 text-[#e8a84a]">selected</span> : null}
+                    </div>
+                    <div className="font-mono text-xs text-[#b7aa9a]">{listing.model}</div>
                   </div>
-                  <div className="font-mono text-xs text-[#b7aa9a]">{listing.model}</div>
-                </div>
-                <div className={over ? "text-[#ffb4a8]" : "text-[#f4efe6]"}>
-                  {listing.priceTokens.toLocaleString()} tokens
-                  {over ? " · over cap" : ""}
-                </div>
+                  <div className={over ? "text-[#ffb4a8]" : "text-[#f4efe6]"}>
+                    {listing.priceTokens.toLocaleString()} tokens
+                    {over ? " · over cap" : ""}
+                  </div>
+                </button>
               </li>
             );
           })}
@@ -376,23 +434,43 @@ export default function HomePage() {
 
       <section className="flex flex-col gap-4">
         {settlement ? (
-          <div className="rounded-[28px] border border-[#e8a84a]/70 bg-[#e8a84a]/10 p-5">
-            <p className="font-mono text-xs tracking-[0.18em] text-[#e8a84a]">
-              {settlement.phase === "confirmed" ? "RECEIPT CONFIRMED" : "JUST BROADCAST"}
+          <div
+            className={`rounded-[28px] border p-5 ${
+              settlement.phase === "reverted"
+                ? "border-[#ffb4a8]/70 bg-[#ffb4a8]/10"
+                : "border-[#e8a84a]/70 bg-[#e8a84a]/10"
+            }`}
+          >
+            <p
+              className={`font-mono text-xs tracking-[0.18em] ${
+                settlement.phase === "reverted" ? "text-[#ffb4a8]" : "text-[#e8a84a]"
+              }`}
+            >
+              {settlement.phase === "confirmed"
+                ? "RECEIPT CONFIRMED"
+                : settlement.phase === "reverted"
+                  ? "RECEIPT REVERTED"
+                  : "JUST BROADCAST"}
             </p>
             <p className="mt-3 break-all font-mono text-sm leading-6">{settlement.txHash}</p>
             <a
               href={settlement.explorer}
               target="_blank"
               rel="noreferrer"
-              className="mt-4 inline-flex rounded-full bg-[#e8a84a] px-4 py-2 text-sm font-medium text-[#14120e]"
+              className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-medium ${
+                settlement.phase === "reverted"
+                  ? "bg-[#ffb4a8] text-[#14120e]"
+                  : "bg-[#e8a84a] text-[#14120e]"
+              }`}
             >
               Open this transaction
             </a>
             <p className="mt-3 text-sm text-[#d9d0c3]">
               {settlement.phase === "confirmed"
                 ? `Agent ${settlement.agentId} paid ${settlement.priceTokens?.toLocaleString()} tokens. A second generate with the same transaction is rejected.`
-                : "This is the transaction just sent to Tachi signet. The image waits for its receipt."}
+                : settlement.phase === "reverted"
+                  ? `On-chain revert${settlement.reason ? ` (${settlement.reason})` : ""}. Balance unchanged — open the explorer to show the failed call.`
+                  : "This is the transaction just sent to Tachi signet. The image waits for its receipt."}
             </p>
           </div>
         ) : null}

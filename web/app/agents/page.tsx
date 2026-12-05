@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AGENTS } from "@/lib/agents";
 import { readAgent } from "@/lib/chain";
-import { AccountClient } from "./account-client";
+import { AgentsClient } from "./agents-client";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ type PageProps = {
   searchParams?: Promise<{ agent?: string }>;
 };
 
-export default async function AccountPage({ searchParams }: PageProps) {
+export default async function AgentsPage({ searchParams }: PageProps) {
   const params = (await searchParams) ?? {};
   const requested = Number(params.agent ?? AGENTS[1]?.id ?? 1);
   const agentId = AGENTS.some((agent) => agent.id === requested) ? requested : (AGENTS[0]?.id ?? 1);
@@ -41,7 +41,7 @@ export default async function AccountPage({ searchParams }: PageProps) {
         {AGENTS.map((agent) => (
           <Link
             key={agent.id}
-            href={`/account?agent=${agent.id}`}
+            href={`/agents?agent=${agent.id}`}
             className={`rounded-full px-4 py-2 text-sm ${
               agent.id === agentId ? "bg-[#f4efe6] text-[#14120e]" : "border border-white/20 text-[#f4efe6]"
             }`}
@@ -81,7 +81,7 @@ export default async function AccountPage({ searchParams }: PageProps) {
             <p className="mt-2 font-serif text-5xl">{snapshot.remainingTodayTokens.toLocaleString()}</p>
             <p className="mt-1 text-sm text-[#d9d0c3]">tokens still allowed before midnight</p>
           </section>
-          <AccountClient
+          <AgentsClient
             agentId={agentId}
             agentName={profile.name}
             capTokens={snapshot.capTokens}

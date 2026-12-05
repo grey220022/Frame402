@@ -6,6 +6,12 @@ import { broadcastBuy } from "@/lib/wallet";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+function revertLabel(reason: string) {
+  if (reason.includes("Poor")) return "Poor";
+  if (reason.includes("OverCap") || reason.includes("OverDailyCap")) return "OverCap";
+  return "PaymentError";
+}
+
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { listingId?: unknown; agentId?: unknown } | null;
   const listingId = typeof body?.listingId === "string" ? body.listingId : "";
@@ -18,23 +24,33 @@ export async function POST(request: Request) {
 
   try {
     const sent = await broadcastBuy(agentId, listing.productId);
+    const explorer = `https://signet.tachibtcscan.com/tx/${sent.txHash}`;
+    if (!sent.ok) {
+      return Response.json(
+        {
+          error: revertLabel(sent.reason),
+          message: `Receipt status 0: the contract reverted with ${sent.reason}.`,
+          txHash: sent.txHash,
+          explorer,
+          agentId,
+          productId: listing.productId,
+          priceTokens: listing.priceTokens,
+        },
+        { status: 403 },
+      );
+    }
     return Response.json({
       txHash: sent.txHash,
       agentId,
       productId: listing.productId,
       priceTokens: listing.priceTokens,
-      explorer: `https://signet.tachibtcscan.com/tx/${sent.txHash}`,
+      explorer,
     });
   } catch (error) {
     if (error instanceof PaymentError) {
       return Response.json(
         {
-          error:
-            error.message.includes("OverCap") || error.message.includes("OverDailyCap") || error.message.includes("Poor")
-              ? error.message.includes("Poor")
-                ? "Poor"
-                : "OverCap"
-              : "PaymentError",
+          error: revertLabel(error.message),
           message: error.message,
         },
         { status: error.status },

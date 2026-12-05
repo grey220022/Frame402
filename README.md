@@ -22,11 +22,11 @@ Open [http://localhost:3000](http://localhost:3000). The page and the API are th
 
 `/api/pay` is the wallet. It reads `../seed` and broadcasts `buy(agentId, productId)` on the deployed contract. `/api/generate` does not hold that key. It loads the transaction from Tachi, checks that the call is `buy` for the chosen agent and product, and returns a mock frame only when the receipt status is success. One transaction can pay for one generation.
 
-1. In **Studio**, pick a paying agent (Scout / Courier / Steward), then **Text to image** or **Text to video**.
-2. Enter a prompt and press generate. The agent picks the cheapest provider quote and receives `402 Payment Required`. Image providers start at 1,500 tokens (Ember Still). Video providers start at 6,500 tokens (Clipforge). Both wait for a signet receipt.
+1. In **Studio**, pick a paying agent (agent1 / agent2 / agent3), then **Text to image** or **Text to video**.
+2. Enter a prompt and press generate. The agent picks the cheapest provider quote and receives `402 Payment Required`. Image providers start at 1,500 tokens (provider1). Video providers start at 6,500 tokens (provider7). Both wait for a signet receipt.
 3. Press a premium listing that sits over that agent's per-buy cap. The node simulates `buy` and reverts with `OverCap`, so no transaction is broadcast.
-4. Open **Account** at [http://localhost:3000/account](http://localhost:3000/account). Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
-5. Connect the owner wallet on **Account** to top up (sats → tokens 1:1) or rewrite that agent's caps. Any other connected address is rejected.
+4. Open **Agents** at [http://localhost:3000/agents](http://localhost:3000/agents). Choose which agent you are inspecting. It reads that agent's tokens, caps, and today's spend from the contract.
+5. Connect the owner wallet on **Agents** to top up (sats → tokens 1:1) or rewrite that agent's caps. Any other connected address is rejected.
 
 Stop the dev server with Ctrl+C.
 
@@ -114,24 +114,24 @@ Seeded agents on the live deploy:
 
 | Agent | Per-buy | Daily | Starting tokens |
 | --- | --- | --- | --- |
-| 1 Scout | 5,000 | 20,000 | 15,000 |
-| 2 Courier | 9,000 | 120,000 | 30,000 |
-| 3 Steward | 3,000 | 15,000 | 8,000 |
+| 1 agent1 | 5,000 | 20,000 | 15,000 |
+| 2 agent2 | 9,000 | 120,000 | 30,000 |
+| 3 agent3 | 3,000 | 15,000 | 8,000 |
 
 Providers (cheapest first per modality):
 
 | Product | Name | Tokens | Modality |
 | --- | --- | --- | --- |
-| 1 | Ember Still | 1,500 | image |
-| 2 | Lumen Still | 2,000 | image |
-| 3 | Atelier Print | 3,500 | image |
-| 4 | Papergrain | 5,000 | image |
-| 5 | Inkfield | 7,000 | image |
-| 6 | Platinum Still | 40,000 | image |
-| 7 | Clipforge | 6,500 | video |
-| 8 | Seedance 2.5 | 8,000 | video |
-| 9 | Framecut | 12,000 | video |
-| 10 | Seedance 2.5 Ultra | 50,000 | video |
+| 1 | provider1 | 1,500 | image |
+| 2 | provider2 | 2,000 | image |
+| 3 | provider3 | 3,500 | image |
+| 4 | provider4 | 5,000 | image |
+| 5 | provider5 | 7,000 | image |
+| 6 | provider6 | 40,000 | image |
+| 7 | provider7 | 6,500 | video |
+| 8 | provider8 | 8,000 | video |
+| 9 | provider9 | 12,000 | video |
+| 10 | provider10 | 50,000 | video |
 
 ## Signet deployment
 
@@ -154,13 +154,13 @@ The vault is a two-leaf Taproot output. Cooperative spend is the user plus the T
 | --- | --- |
 | `web/` | Next.js client and HTTP 402 API. This is the Vercel project root. |
 | `web/app/page.tsx` | Agent picker, prompt box, image/video switch, quote list, result |
-| `web/app/account/page.tsx` | Per-agent balance, caps, today's spend |
-| `web/app/account/account-client.tsx` | Wallet connect, top-up, owner-only cap form |
+| `web/app/agents/page.tsx` | Per-agent balance, caps, today's spend |
+| `web/app/agents/agents-client.tsx` | Wallet connect, top-up, owner-only cap form |
 | `web/app/api/pay/route.ts` | Wallet: simulate `buy(agentId, productId)`, broadcast, wait for receipt |
 | `web/app/api/generate/route.ts` | 402 challenge, then accept the frame only after the chain receipt succeeds |
 | `web/app/api/topup/route.ts` | Owner-signed top-up: sats → tokens 1:1 |
 | `web/app/api/cap/route.ts` | Owner-signed `setAgentCaps` |
-| `web/lib/agents.ts` | Fixed Scout / Courier / Steward roster |
+| `web/lib/agents.ts` | Fixed agent1 / agent2 / agent3 roster |
 | `web/lib/market.ts` | Multi-provider listings; cheapest-by-default |
 | `web/lib/generate.ts` | Random mock still / video from `public/mock/` |
 | `contracts/ProductVault.sol` | Multi-agent treasury, caps, topUp, buy |

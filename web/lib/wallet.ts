@@ -25,6 +25,10 @@ type Identity = {
   signer: (sigHash: Uint8Array) => Uint8Array;
 };
 
+export type BroadcastResult =
+  | { txHash: string; ok: true }
+  | { txHash: string; ok: false; reason: string };
+
 let identity: Identity | null = null;
 
 function loadIdentity(): Identity {
@@ -50,7 +54,11 @@ function loadIdentity(): Identity {
   return identity;
 }
 
-async function broadcastCall(data: Hex): Promise<{ txHash: string }> {
+/**
+ * Always broadcasts. Simulation is only used for gas when it succeeds.
+ * Reverts (OverCap, etc.) still land on-chain so the explorer can show them.
+ */
+async function broadcastCall(data: Hex): Promise<BroadcastResult> {
   const id = loadIdentity();
   const simulated = await tachi.evmCall({
     from: id.from,
@@ -58,12 +66,11 @@ async function broadcastCall(data: Hex): Promise<{ txHash: string }> {
     data,
     gas: 1_000_000,
   });
-  if (simulated.status !== 1) {
-    const reason = explainRevert(simulated.return_data);
-    throw new PaymentError(`The contract reverted with ${reason}. No transaction was broadcast.`, 403);
-  }
+  const gasLimit =
+    simulated.status === 1
+      ? BigInt(Math.min(1_000_000, Math.ceil(simulated.gas_used * 1.2)))
+      : BigInt(300_000);
 
-  const gasLimit = BigInt(Math.min(1_000_000, Math.ceil(simulated.gas_used * 1.2)));
   const { vtxos } = await tachi.getAddressVtxos(id.pub);
   const coins = vtxos.filter((vtxo) => !vtxo.spent && !vtxo.locked);
   const total = coins.reduce((sum, vtxo) => sum + BigInt(vtxo.amount), BigInt(0));
@@ -93,10 +100,8 @@ async function broadcastCall(data: Hex): Promise<{ txHash: string }> {
   for (let attempt = 0; attempt < 45; attempt++) {
     try {
       const receipt = await tachi.getEvmReceipt(txHash);
-      if (receipt.status !== 1) {
-        throw new PaymentError(`Receipt status 0: ${explainRevert(receipt.return_data)}.`, 403);
-      }
-      return { txHash };
+      if (receipt.status === 1) return { txHash, ok: true };
+      return { txHash, ok: false, reason: explainRevert(receipt.return_data) };
     } catch (error) {
       if (error instanceof PaymentError) throw error;
       const pending = error instanceof Error && error.message.includes("no evm receipt");
@@ -109,7 +114,12 @@ async function broadcastCall(data: Hex): Promise<{ txHash: string }> {
   throw new PaymentError("Transaction was broadcast but the receipt did not arrive.", 502);
 }
 
-export function broadcastBuy(agentId: number, productId: number): Promise<{ txHash: string }> {
+function requireOk(result: BroadcastResult): { txHash: string } {
+  if (result.ok) return { txHash: result.txHash };
+  throw new PaymentError(`Receipt status 0: ${result.reason}.`, 403);
+}
+
+export function broadcastBuy(agentId: number, productId: number): Promise<BroadcastResult> {
   return serialize(async () => {
     const data = encodeFunctionData({
       abi: VAULT_ABI,
@@ -127,7 +137,7 @@ export function broadcastTopUp(agentId: number, sats: number): Promise<{ txHash:
       functionName: "topUp",
       args: [BigInt(agentId), BigInt(sats)],
     });
-    return broadcastCall(data as Hex);
+    return requireOk(await broadcastCall(data as Hex));
   });
 }
 
@@ -138,6 +148,6 @@ export function broadcastCapUpdate(agentId: number, perBuyCap: number, perDayCap
       functionName: "setAgentCaps",
       args: [BigInt(agentId), BigInt(perBuyCap), BigInt(perDayCap)],
     });
-    return broadcastCall(data as Hex);
+    return requireOk(await broadcastCall(data as Hex));
   });
 }

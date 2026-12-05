@@ -10,22 +10,22 @@ const STATE_PATH = new URL("../deployments/signet.json", import.meta.url);
 const source = readFileSync(new URL("../contracts/ProductVault.sol", import.meta.url), "utf8");
 
 const AGENTS = [
-  { name: "Scout", maxPerBuy: 5_000n, maxPerDay: 20_000n, topUp: 15_000n },
-  { name: "Courier", maxPerBuy: 9_000n, maxPerDay: 120_000n, topUp: 30_000n },
-  { name: "Steward", maxPerBuy: 3_000n, maxPerDay: 15_000n, topUp: 8_000n },
+  { name: "agent1", maxPerBuy: 5_000n, maxPerDay: 20_000n, topUp: 15_000n },
+  { name: "agent2", maxPerBuy: 9_000n, maxPerDay: 120_000n, topUp: 30_000n },
+  { name: "agent3", maxPerBuy: 3_000n, maxPerDay: 15_000n, topUp: 8_000n },
 ] as const;
 
 const PRODUCTS = [
-  { price: 1_500n, stock: 50n }, // Ember Still
-  { price: 2_000n, stock: 50n }, // Lumen Still
-  { price: 3_500n, stock: 40n }, // Atelier Print
-  { price: 5_000n, stock: 40n }, // Papergrain
-  { price: 7_000n, stock: 30n }, // Inkfield
-  { price: 40_000n, stock: 10n }, // Platinum Still
-  { price: 6_500n, stock: 30n }, // Clipforge
-  { price: 8_000n, stock: 30n }, // Seedance 2.5
-  { price: 12_000n, stock: 20n }, // Framecut
-  { price: 50_000n, stock: 10n }, // Seedance 2.5 Ultra
+  { price: 1_500n, stock: 50n }, // provider1
+  { price: 2_000n, stock: 50n }, // provider2
+  { price: 3_500n, stock: 40n }, // provider3
+  { price: 5_000n, stock: 40n }, // provider4
+  { price: 7_000n, stock: 30n }, // provider5
+  { price: 40_000n, stock: 10n }, // provider6
+  { price: 6_500n, stock: 30n }, // provider7
+  { price: 8_000n, stock: 30n }, // provider8
+  { price: 12_000n, stock: 20n }, // provider9
+  { price: 50_000n, stock: 10n }, // provider10
 ] as const;
 
 type State = {

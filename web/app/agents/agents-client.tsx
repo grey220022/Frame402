@@ -21,7 +21,7 @@ type Props = {
   dailyCapTokens: number;
 };
 
-export function AccountClient({ agentId, agentName, capTokens: initialCap, dailyCapTokens: initialDaily }: Props) {
+export function AgentsClient({ agentId, agentName, capTokens: initialCap, dailyCapTokens: initialDaily }: Props) {
   const router = useRouter();
   const [connectedAddress, setConnectedAddress] = useState<string | null>(null);
   const [capTokens, setCapTokens] = useState(String(initialCap));

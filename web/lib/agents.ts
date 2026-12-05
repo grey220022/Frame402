@@ -9,20 +9,20 @@ export type AgentProfile = {
 export const AGENTS: readonly AgentProfile[] = [
   {
     id: 1,
-    slug: "scout",
-    name: "Scout",
+    slug: "agent1",
+    name: "agent1",
     blurb: "Tight ceilings. Good for cheap stills.",
   },
   {
     id: 2,
-    slug: "courier",
-    name: "Courier",
+    slug: "agent2",
+    name: "agent2",
     blurb: "The demo workhorse. Room for video buys.",
   },
   {
     id: 3,
-    slug: "steward",
-    name: "Steward",
+    slug: "agent3",
+    name: "agent3",
     blurb: "Smaller purse. Refuses most premium quotes.",
   },
 ];
