@@ -32,12 +32,20 @@ Stop the dev server with Ctrl+C.
 
 ### Deploy on Vercel
 
-The frontend and the Route Handler API deploy as one project.
+The frontend and the Route Handler API deploy as one project. Repo: [grey220022/Frame402](https://github.com/grey220022/Frame402).
 
-1. Import this repository in Vercel.
-2. Set **Root Directory** to `web`.
-3. Framework preset: Next.js. Build command `npm run build`, output left as the Next.js default.
-4. Broadcasting `buy` / `topUp` / `setAgentCaps` needs the signet seed in `../seed` on the machine you run locally. Do not put that seed in Vercel.
+1. Open [vercel.com/new](https://vercel.com/new) and import `grey220022/Frame402`.
+2. Set **Root Directory** to `web` (important — the Next app is not at the repo root).
+3. Framework preset: Next.js. Build command `npm run build`, Install `npm install`. Leave output as default.
+4. Deploy. No env vars are required for the static Studio / Agents UI and chain reads.
+5. **Do not upload `seed`.** Studio `/api/pay` (server-side buy broadcast) needs the local seed; on Vercel that route will fail without it. Agents top-up / cap updates go through the **Taurus Vault** extension in the browser and do not need the seed on Vercel.
+
+CLI alternative (from your machine, after `vercel login`):
+
+```bash
+cd web
+vercel --prod
+```
 
 ## Why this fits Tachi
 
